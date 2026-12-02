@@ -17,8 +17,8 @@ use deve_sub_application::{
 use deve_sub_contract::{CreateProbeRunRequest, ProbeRunResponse};
 use deve_sub_domain::ProbeType;
 use deve_sub_kernel::{NodeId, ProbeRunId};
-use std::collections::HashMap;
-use std::sync::{Arc, atomic::AtomicBool};
+use std::sync::Arc;
+use tokio_util::sync::CancellationToken;
 
 /// `POST /api/v1/probe-runs` — start a probe run (admin only).
 ///
@@ -71,16 +71,11 @@ async fn create_probe_run(
     .await
     .map_err(map_probe_error)?;
 
-    let entry = audit::audit_probe_run_start(admin.user.id, &run.id.to_string());
-    if let Err(e) = audit::record_audit_log(state.audit_log_repo.as_ref(), &entry).await {
-        tracing::warn!(error = %e, "audit log write failed for probe.run.start");
-    }
-
-    let cancelled = Arc::new(AtomicBool::new(false));
+    let cancellation = CancellationToken::new();
     let registration = deve_sub_application::CancellationRegistration::new(
         Arc::clone(&state.cancelled_flags),
         run.id,
-        Arc::clone(&cancelled),
+        cancellation.clone(),
     );
 
     let probe_adapter = match probe_type {
@@ -104,7 +99,7 @@ async fn create_probe_run(
             node_ids,
             probe_type,
             deps,
-            cancelled,
+            cancellation,
             RunnerConfig::default(),
         )
         .await
@@ -112,15 +107,31 @@ async fn create_probe_run(
             tracing::error!(error = %e, %run_id, "probe run failed");
         }
     });
-    if admitted.is_err() {
-        probe::cancel_probe_run(state.probe_run_repo.as_ref(), &HashMap::new(), run_id)
-            .await
-            .map_err(map_probe_error)?;
-        return Err(err(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "jobs_unavailable",
-            "background jobs unavailable",
-        ));
+    let rejection = if admitted.is_err() {
+        Some(
+            match probe::cancel_probe_run(state.probe_run_repo.as_ref(), None, run_id).await {
+                Ok(()) => err(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "jobs_unavailable",
+                    "background jobs unavailable",
+                ),
+                Err(error) => map_probe_error(error),
+            },
+        )
+    } else {
+        None
+    };
+
+    // Publish the run ID after the supervisor owns the registration or the
+    // rejected run has been settled. Dropping this request during the audit
+    // write must not strand a registered run without a worker.
+    let entry = audit::audit_probe_run_start(admin.user.id, &run.id.to_string());
+    if let Err(e) = audit::record_audit_log(state.audit_log_repo.as_ref(), &entry).await {
+        tracing::warn!(error = %e, "audit log write failed for probe.run.start");
+    }
+
+    if let Some(error) = rejection {
+        return Err(error);
     }
 
     Ok((
@@ -194,7 +205,7 @@ async fn cancel_probe_run(
             "probe run id is not a valid ULID",
         )
     })?;
-    let flags: HashMap<ProbeRunId, Arc<AtomicBool>> = state
+    let cancellation = state
         .cancelled_flags
         .lock()
         .map_err(|_| {
@@ -204,8 +215,9 @@ async fn cancel_probe_run(
                 "cancellation flag lock poisoned",
             )
         })?
-        .clone();
-    probe::cancel_probe_run(state.probe_run_repo.as_ref(), &flags, run_id)
+        .get(&run_id)
+        .cloned();
+    probe::cancel_probe_run(state.probe_run_repo.as_ref(), cancellation, run_id)
         .await
         .map_err(map_probe_error)?;
 

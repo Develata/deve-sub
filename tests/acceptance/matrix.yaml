@@ -1140,11 +1140,11 @@ cases:
     dimensions: []
     preconditions: []
     steps: []
-    assertions: ["未完成任务被取消"]
+    assertions: ["进行中的探测被中止，排队探测不启动，已完成的测速保留在历史中"]
     fixtures: []
     evidence:
       tests:
-        - "apps/server/tests/probes.rs::batch_cancel_probe_run_aborts_inflight_and_skips_pending"
+        - "apps/server/tests/probes/cancellation.rs::batch_cancel_probe_run_aborts_inflight_and_skips_pending"
       status: pass
   - id: NODE-017
     title: 链式代理

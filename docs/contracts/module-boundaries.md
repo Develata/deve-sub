@@ -132,6 +132,10 @@ grace/abort fallback still applies to workers that cannot finish normally.
 
 ### Probe history boundary (M7)
 
+Cancelling an active run drops in-flight probe work and skips queued probes.
+Both have `skipped=true` with no RTT or network error recorded. Measurements
+already returned by the adapter remain eligible for latency history.
+
 Probe results mark nodes absent at initial lookup as `skipped=true` with no RTT
 or fabricated network error. `LatencyRecordRepository::batch_create` atomically
 stores measurements for nodes still present at the write boundary, omitting

@@ -8,6 +8,7 @@ use web_sys::{Document, Element as DomElement, Event, FocusOptions, HtmlElement,
 
 use super::{Page, components::LanguageSwitcher};
 use crate::{
+    api,
     i18n::{Language, t},
     theme,
 };
@@ -35,6 +36,13 @@ enum FocusTarget {
     DrawerItem,
     Desktop,
     Menu,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum LogoutState {
+    Idle,
+    Pending,
+    Failed,
 }
 
 struct ViewportListener {
@@ -92,6 +100,24 @@ fn apply_focus(target: FocusTarget) -> Option<()> {
     element.focus_with_options(&options).ok()
 }
 
+fn reveal_focused_nav_item() -> Option<()> {
+    let document = document()?;
+    let nav = document
+        .get_element_by_id(NAVIGATION_ID)?
+        .query_selector("nav")
+        .ok()??;
+    let active = document.active_element()?;
+    if nav.contains(Some(&active)) {
+        let clipped =
+            active.get_bounding_client_rect().bottom() - nav.get_bounding_client_rect().bottom();
+        if clipped > 0.0 {
+            // An alert in the footer can shorten the navigation scrollport.
+            nav.scroll_by_with_x_and_y(0.0, clipped.ceil());
+        }
+    }
+    Some(())
+}
+
 fn wrap_tab(event: &KeyboardEvent) -> Option<()> {
     if event
         .modifiers()
@@ -119,13 +145,13 @@ fn wrap_tab(event: &KeyboardEvent) -> Option<()> {
 pub(super) fn AppShell(
     mut lang: Signal<Language>,
     mut page: Signal<Page>,
-    on_logout: EventHandler<()>,
+    on_logged_out: EventHandler<()>,
     children: Element,
 ) -> Element {
     let viewport = use_hook(|| web_sys::window()?.match_media(DESKTOP_QUERY).ok().flatten());
     let mut desktop = use_signal(|| viewport.as_ref().is_some_and(MediaQueryList::matches));
     let mut open = use_signal(|| false);
-    let mut logging_out = use_signal(|| false);
+    let mut logout = use_signal(|| LogoutState::Idle);
     let mut next_focus = use_signal(|| None::<FocusTarget>);
 
     use_hook(move || {
@@ -165,6 +191,9 @@ pub(super) fn AppShell(
             let _ = apply_focus(target);
             next_focus.set(None);
         }
+        if *logout.read() == LogoutState::Failed && *open.read() && !*desktop.read() {
+            let _ = reveal_focused_nav_item();
+        }
     });
 
     let narrow = !*desktop.read();
@@ -177,6 +206,8 @@ pub(super) fn AppShell(
         "flex"
     };
     let l = *lang.read();
+    let logout_state = *logout.read();
+    let logout_error = (logout_state == LogoutState::Failed).then(|| t(l, "auth.logout_failed"));
     let mut dismiss = move || {
         open.set(false);
         next_focus.set(Some(FocusTarget::Menu));
@@ -237,14 +268,23 @@ pub(super) fn AppShell(
                     }
                 }
                 footer { class: "shrink-0 border-t border-stone-200 p-4 dark:border-stone-800",
+                    if let Some(message) = logout_error.filter(|_| drawer) {
+                        p { class: "ui-error mb-2 text-sm", role: "alert", "{message}" }
+                    }
                     button {
                         class: "flex w-full items-center gap-3 rounded-md px-3 py-2 text-sm font-medium text-stone-600 hover:bg-stone-100 disabled:opacity-50 dark:text-stone-300 dark:hover:bg-stone-800",
-                        disabled: *logging_out.read(),
+                        disabled: logout_state == LogoutState::Pending,
                         onclick: move |_| {
-                            if *logging_out.peek() { return; }
-                            logging_out.set(true);
+                            if *logout.peek() == LogoutState::Pending { return; }
+                            logout.set(LogoutState::Pending);
                             if drawer { dismiss(); }
-                            on_logout.call(());
+                            spawn(async move {
+                                match api::auth::logout().await {
+                                    Ok(()) => on_logged_out.call(()),
+                                    Err(error) if error.status == 401 => on_logged_out.call(()),
+                                    Err(_) => logout.set(LogoutState::Failed),
+                                }
+                            });
                         },
                         {t(l, "auth.logout")}
                     }
@@ -259,8 +299,8 @@ pub(super) fn AppShell(
                     if narrow {
                         button {
                             id: MENU_ID,
-                            class: "rounded-md p-2 text-stone-500 hover:bg-stone-100 dark:text-stone-400 dark:hover:bg-stone-800",
-                            aria_label: "Menu",
+                            class: "flex size-11 shrink-0 items-center justify-center rounded-md text-stone-500 hover:bg-stone-100 dark:text-stone-400 dark:hover:bg-stone-800",
+                            aria_label: t(l, "nav.menu"),
                             aria_expanded: drawer,
                             aria_controls: NAVIGATION_ID,
                             onclick: move |_| {
@@ -280,6 +320,13 @@ pub(super) fn AppShell(
                     }
                 }
                 main { id: WORKSPACE_ID, tabindex: "-1", class: "flex-1 overflow-y-auto p-6", {children} }
+                if let Some(message) = logout_error.filter(|_| !drawer) {
+                    p {
+                        class: "ui-error pointer-events-none fixed inset-x-4 bottom-4 z-20 text-sm md:left-auto md:w-80",
+                        role: "alert",
+                        "{message}"
+                    }
+                }
             }
         }
     }

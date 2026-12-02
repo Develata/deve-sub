@@ -17,7 +17,7 @@ function navigation(page: Page) {
   const sidebar = page.locator('aside');
   return {
     sidebar,
-    menu: page.locator('button[aria-label="Menu"]'),
+    menu: page.locator('#app-menu-toggle'),
     nav: sidebar.locator('nav'),
     logout: sidebar.getByRole('button', { name: /退出登录|Log\s*out/i }),
     workspace: page.locator('main'),
@@ -44,6 +44,24 @@ async function expectLogoutVisible(logout: Locator, height: number) {
     return button.contains(document.elementFromPoint(x + width / 2, y + height / 2));
   })).toBe(true);
 }
+
+test('UI-010: the mobile menu has a 44px target and follows the document language', async ({ authedPage: page }) => {
+  await page.setViewportSize({ width: 390, height: 420 });
+  const { menu } = navigation(page);
+  await expect(menu).toBeVisible();
+  const bounds = (await menu.boundingBox())!;
+  expect.soft(bounds.width).toBeGreaterThanOrEqual(44);
+  expect.soft(bounds.height).toBeGreaterThanOrEqual(44);
+  await expect.soft(menu).toHaveAccessibleName('菜单', { timeout: 2_000 });
+  await expect(page.locator('html')).toHaveAttribute('lang', 'zh-CN');
+
+  await page.getByRole('button', { name: 'EN', exact: true }).click();
+  await expect(menu).toHaveAccessibleName('Menu');
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+  await page.reload();
+  await expect(menu).toHaveAccessibleName('Menu');
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+});
 
 test('UI-010: short drawer scrolls independently and logout releases the shell', async ({ authedPage: page }, info) => {
   await page.setViewportSize({ width: 390, height: 420 });
@@ -244,6 +262,84 @@ test('UI-010: a pending logout survives reopening the drawer without a second ac
   await expect(page.locator('html')).not.toHaveCSS('overflow-y', 'hidden');
 });
 
+test('UI-010: a failed sign-out keeps the workspace and allows retry', async ({ authedPage: page }, info) => {
+  await page.setViewportSize({ width: 390, height: 420 });
+  const { menu, sidebar, nav, logout, workspace } = navigation(page);
+  await menu.click();
+  await nav.getByRole('button', { name: /^设置$|^Settings$/ }).click();
+  await expect(sidebar).toBeHidden();
+  await expect(workspace.getByRole('heading', { name: /^主题$|^Theme$/ })).toBeVisible();
+  await page.evaluate(() => window.scrollTo(0, 120));
+  await expect.poll(() => scrollY(page)).toBeGreaterThan(0);
+  const position = await scrollY(page);
+  let failRequest = () => {};
+  const pending = new Promise<void>(resolve => { failRequest = resolve; });
+  await page.route('**/api/v1/auth/logout', async route => {
+    await pending;
+    await route.fulfill({
+      status: 503,
+      json: { code: 'unavailable', message: 'Isolated sign-out failure' },
+    });
+  }, { times: 1 });
+
+  const requested = page.waitForRequest(request => request.url().endsWith('/api/v1/auth/logout'));
+  const unavailable = page.waitForResponse(response =>
+    response.url().endsWith('/api/v1/auth/logout') && response.status() === 503,
+  );
+  const current = nav.locator('button[aria-current="page"]');
+  try {
+    await menu.click();
+    await logout.click();
+    await requested;
+    await expect(menu).toBeFocused();
+    await menu.click();
+    await expect(logout).toBeDisabled();
+    await expect(current).toBeFocused();
+    await expect(current).toBeInViewport({ ratio: 1 });
+  } finally {
+    failRequest();
+  }
+  await unavailable;
+  const feedback = page.getByRole('alert').filter({ hasText: /无法确认退出|Could not confirm sign-out/ });
+  await expect(sidebar.getByRole('alert')).toBeInViewport();
+  await expect(current).toBeFocused();
+  await expect(current).toBeInViewport({ ratio: 1 });
+  await expect(logout).toBeEnabled();
+  await page.screenshot({ path: info.outputPath('logout-error-drawer.png') });
+  await page.keyboard.press('Escape');
+  await expect(feedback).toBeInViewport();
+  await expect(workspace).toBeVisible();
+  await expect(menu).toBeFocused();
+  expect(await scrollY(page)).toBe(position);
+  expect((await page.request.get('/api/v1/auth/me')).status()).toBe(200);
+
+  await menu.click();
+  await expect(sidebar.getByRole('alert')).toBeVisible();
+  await expect(logout).toBeEnabled();
+  await logout.click();
+  await expect(page.getByRole('heading', { name: /登录 Deve Sub|Sign in to Deve Sub/ })).toBeVisible();
+  await expect(feedback).toHaveCount(0);
+  expect((await page.request.get('/api/v1/auth/me')).status()).toBe(401);
+});
+
+test('UI-010: signing out of an already ended session returns to login', async ({ authedPage: page }) => {
+  await page.setViewportSize({ width: 390, height: 420 });
+  const { menu, logout } = navigation(page);
+  const ended = await page.request.post('/api/v1/auth/logout', {
+    headers: { Origin: new URL(page.url()).origin },
+  });
+  expect(ended.status()).toBe(200);
+
+  const expired = page.waitForResponse(response =>
+    response.url().endsWith('/api/v1/auth/logout') && response.status() === 401,
+  );
+  await menu.click();
+  await logout.click();
+  await expired;
+  await expect(page.getByRole('heading', { name: /登录 Deve Sub|Sign in to Deve Sub/ })).toBeVisible();
+  await expect(page.getByRole('alert').filter({ hasText: /无法确认退出|Could not confirm sign-out/ })).toHaveCount(0);
+});
+
 test('UI-010: dark drawer fits 320 px and 390 by 844, and reload starts closed', async ({ authedPage: page }, info) => {
   const { menu, sidebar, logout } = navigation(page);
   await page.evaluate(() => localStorage.setItem('theme', 'dark'));
@@ -261,4 +357,35 @@ test('UI-010: dark drawer fits 320 px and 390 by 844, and reload starts closed',
     await expect(menu).toHaveAttribute('aria-expanded', 'false');
     await expect(sidebar).toBeHidden();
   }
+});
+
+test.describe('mobile touch input', () => {
+  test.use({ viewport: { width: 390, height: 420 }, hasTouch: true, isMobile: true });
+
+  test('UI-010: a touch swipe stays inside the drawer and a backdrop tap restores the page', async ({ authedPage: page }) => {
+    const { menu, sidebar, nav, logout } = navigation(page);
+    await page.evaluate(() => window.scrollTo(0, 120));
+    await expect.poll(() => scrollY(page)).toBeGreaterThan(0);
+    const position = await scrollY(page);
+    await menu.tap();
+    await expect(sidebar).toBeVisible();
+    const session = await page.context().newCDPSession(page);
+    try {
+      for (const x of [114, 114, 330]) {
+        await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y: 290 }] });
+        for (const y of [260, 230, 200, 170, 140, 110]) {
+          await session.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y }] });
+        }
+        await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      }
+    } finally {
+      await session.detach();
+    }
+    await expect.poll(() => nav.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+    await expectLogoutVisible(logout, 420);
+    expect(await scrollY(page)).toBe(position);
+    await page.touchscreen.tap(330, 210);
+    await expect(sidebar).toBeHidden();
+    expect(await scrollY(page)).toBe(position);
+  });
 });

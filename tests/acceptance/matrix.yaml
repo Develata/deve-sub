@@ -123,7 +123,9 @@ cases:
     dimensions: []
     preconditions: []
     steps: []
-    assertions: ["能查看订阅、刷新源和复制链接"]
+    assertions:
+      - 能查看订阅、刷新源和复制链接
+      - 菜单触控目标至少为 44 × 44 px，触摸滚动抽屉时正文保持原位
     fixtures: []
     evidence:
       tests:
@@ -135,6 +137,7 @@ cases:
         - "tests/e2e/functional/categories.ui.spec.ts::FUNC-CATEGORY-LAYOUT"
         - "tests/e2e/functional/lifecycle.ui.spec.ts::FUNC-REQUEST-TIMEOUT"
         - "tests/e2e/specs/ui-009-mobile.spec.ts::UI-009"
+        - "tests/e2e/specs/ui-010-mobile-navigation.spec.ts::UI-010"
         - "tests/e2e/functional/import.ui.spec.ts::FUNC-IMPORT-LAYOUT"
       status: pass
   - id: UI-010
@@ -149,6 +152,7 @@ cases:
       - 矮屏抽屉的退出操作可达，中间导航独立滚动，关闭后保留正文滚动位置
       - 抽屉打开时焦点留在导航内，退出或跨断点时恢复可用的背景与焦点
       - 深滚动跨断点时保持正文位置，退出请求完成前不会重复提交
+      - 菜单的可访问名称与文档语言同步，未能确认退出时保留当前页并可重试
     fixtures: []
     evidence:
       tests:

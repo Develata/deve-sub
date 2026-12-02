@@ -58,6 +58,19 @@ fn app() -> Element {
     let mut current_theme = use_context_provider(|| Signal::new(theme::read_theme()));
     let current_page = use_signal(|| Page::Dashboard);
 
+    use_effect(move || {
+        let language = match *lang.read() {
+            Language::Zh => "zh-CN",
+            Language::En => "en",
+        };
+        if let Some(html) = web_sys::window()
+            .and_then(|window| window.document())
+            .and_then(|document| document.document_element())
+        {
+            let _ = html.set_attribute("lang", language);
+        }
+    });
+
     // Check auth on mount.
     use_future(move || async move {
         match api::auth::me().await {
@@ -112,12 +125,7 @@ fn app() -> Element {
             AppShell {
                 lang,
                 page: current_page,
-                on_logout: move |_| {
-                    spawn(async move {
-                        let _ = api::auth::logout().await;
-                        auth_state.set(AuthState::Unauthenticated);
-                    });
-                },
+                on_logged_out: move |_| auth_state.set(AuthState::Unauthenticated),
                 match *current_page.read() {
                     Page::Dashboard => rsx! { DashboardPage { lang: lang } },
                     Page::Nodes => rsx! { NodesPage { lang: lang } },

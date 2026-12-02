@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use dioxus::prelude::*;
 use wasm_bindgen::{JsCast, closure::Closure};
-use web_sys::{Document, Event, FocusOptions, HtmlElement, MediaQueryList};
+use web_sys::{Document, Element as DomElement, Event, FocusOptions, HtmlElement, MediaQueryList};
 
 use super::{Page, components::LanguageSwitcher};
 use crate::{
@@ -27,10 +27,13 @@ const NAV_ITEMS: [(Page, &str); 8] = [
 const DESKTOP_QUERY: &str = "(min-width: 48rem)";
 const NAVIGATION_ID: &str = "app-navigation";
 const MENU_ID: &str = "app-menu-toggle";
+const WORKSPACE_ID: &str = "app-workspace";
+const CURRENT_ITEM: &str = "nav button[aria-current='page']";
 
 #[derive(Clone, Copy)]
 enum FocusTarget {
-    CurrentPage,
+    DrawerItem,
+    Desktop,
     Menu,
 }
 
@@ -54,17 +57,38 @@ fn document() -> Option<Document> {
 fn apply_focus(target: FocusTarget) -> Option<()> {
     let document = document()?;
     let element = match target {
-        FocusTarget::CurrentPage => document
+        FocusTarget::DrawerItem => document
             .get_element_by_id(NAVIGATION_ID)?
-            .query_selector("nav button[aria-current='page']")
+            .query_selector(CURRENT_ITEM)
             .ok()??,
+        FocusTarget::Desktop => {
+            let sidebar = document.get_element_by_id(NAVIGATION_ID)?;
+            let height = f64::from(document.document_element()?.client_height());
+            let visible = |element: &DomElement| {
+                let rect = element.get_bounding_client_rect();
+                rect.height() > 0.0 && rect.top() >= 0.0 && rect.bottom() <= height
+            };
+            if document
+                .active_element()
+                .is_some_and(|active| sidebar.contains(Some(&active)) && visible(&active))
+            {
+                return Some(());
+            }
+            // The desktop sidebar scrolls with the document. When its controls
+            // are above the viewport, focus the workspace at the current offset.
+            sidebar
+                .query_selector(CURRENT_ITEM)
+                .ok()
+                .flatten()
+                .filter(visible)
+                .or_else(|| document.get_element_by_id(WORKSPACE_ID))?
+        }
         FocusTarget::Menu => document.get_element_by_id(MENU_ID)?,
     };
     let element = element.dyn_into::<HtmlElement>().ok()?;
     let options = FocusOptions::new();
-    // The selected item may need to scroll into the drawer. Returning to the
-    // sticky menu must leave the workspace at its existing scroll position.
-    options.set_prevent_scroll(matches!(target, FocusTarget::Menu));
+    // Only the mobile drawer can reveal an item by scrolling independently.
+    options.set_prevent_scroll(!matches!(target, FocusTarget::DrawerItem));
     element.focus_with_options(&options).ok()
 }
 
@@ -77,13 +101,14 @@ fn wrap_tab(event: &KeyboardEvent) -> Option<()> {
     }
     let document = document()?;
     let sidebar = document.get_element_by_id(NAVIGATION_ID)?;
-    let first = sidebar.query_selector("nav button").ok()??;
-    let last = sidebar.query_selector("footer button").ok()??;
+    let buttons = sidebar.query_selector_all("button:enabled").ok()?;
+    let first = buttons.item(0)?;
+    let last = buttons.item(buttons.length().checked_sub(1)?)?;
     let active = document.active_element()?;
     let target = if event.modifiers().contains(Modifiers::SHIFT) {
-        (active == first).then_some(last)?
+        first.is_same_node(Some(&active)).then_some(last)?
     } else {
-        (active == last).then_some(first)?
+        last.is_same_node(Some(&active)).then_some(first)?
     };
     // Chromium can leave a modal for browser chrome at the tab boundary.
     event.prevent_default();
@@ -100,6 +125,7 @@ pub(super) fn AppShell(
     let viewport = use_hook(|| web_sys::window()?.match_media(DESKTOP_QUERY).ok().flatten());
     let mut desktop = use_signal(|| viewport.as_ref().is_some_and(MediaQueryList::matches));
     let mut open = use_signal(|| false);
+    let mut logging_out = use_signal(|| false);
     let mut next_focus = use_signal(|| None::<FocusTarget>);
 
     use_hook(move || {
@@ -111,13 +137,12 @@ pub(super) fn AppShell(
             // previous visibility. Changing layout must not replace the nav DOM.
             let target = document().and_then(|document| {
                 let active = document.active_element()?;
-                if wide && active.id() == MENU_ID {
-                    Some(FocusTarget::CurrentPage)
-                } else if !wide
-                    && document
-                        .get_element_by_id(NAVIGATION_ID)?
-                        .contains(Some(&active))
-                {
+                let in_sidebar = document
+                    .get_element_by_id(NAVIGATION_ID)?
+                    .contains(Some(&active));
+                if wide && (active.id() == MENU_ID || in_sidebar) {
+                    Some(FocusTarget::Desktop)
+                } else if !wide && in_sidebar {
                     Some(FocusTarget::Menu)
                 } else {
                     None
@@ -213,9 +238,12 @@ pub(super) fn AppShell(
                 }
                 footer { class: "shrink-0 border-t border-stone-200 p-4 dark:border-stone-800",
                     button {
-                        class: "flex w-full items-center gap-3 rounded-md px-3 py-2 text-sm font-medium text-stone-600 hover:bg-stone-100 dark:text-stone-300 dark:hover:bg-stone-800",
+                        class: "flex w-full items-center gap-3 rounded-md px-3 py-2 text-sm font-medium text-stone-600 hover:bg-stone-100 disabled:opacity-50 dark:text-stone-300 dark:hover:bg-stone-800",
+                        disabled: *logging_out.read(),
                         onclick: move |_| {
-                            open.set(false);
+                            if *logging_out.peek() { return; }
+                            logging_out.set(true);
+                            if drawer { dismiss(); }
                             on_logout.call(());
                         },
                         {t(l, "auth.logout")}
@@ -237,7 +265,7 @@ pub(super) fn AppShell(
                             aria_controls: NAVIGATION_ID,
                             onclick: move |_| {
                                 open.set(true);
-                                next_focus.set(Some(FocusTarget::CurrentPage));
+                                next_focus.set(Some(FocusTarget::DrawerItem));
                             },
                             "☰"
                         }
@@ -251,7 +279,7 @@ pub(super) fn AppShell(
                         },
                     }
                 }
-                main { class: "flex-1 overflow-y-auto p-6", {children} }
+                main { id: WORKSPACE_ID, tabindex: "-1", class: "flex-1 overflow-y-auto p-6", {children} }
             }
         }
     }

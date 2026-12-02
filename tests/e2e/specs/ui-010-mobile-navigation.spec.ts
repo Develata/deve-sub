@@ -164,12 +164,84 @@ test('UI-010: 767 to 768 and back preserves the page, scroll and applicable focu
   await expect(settings).toBeFocused();
   await page.keyboard.press('Escape');
 
+  await expect(menu).toBeFocused();
   await page.setViewportSize({ width: 768, height: 420 });
+  await expect(settings).toBeFocused();
+  expect(await scrollY(page)).toBe(backgroundPosition);
   const language = page.getByRole('button', { name: 'EN', exact: true });
   await language.focus();
   await page.setViewportSize({ width: 767, height: 420 });
   await expect(language).toBeFocused();
   await expect(sidebar).toBeHidden();
+});
+
+for (const start of ['focused menu', 'open drawer'] as const) {
+  test(`UI-010: ${start} expands at a deep scroll position without moving the workspace`, async ({ authedPage: page }) => {
+    await page.setViewportSize({ width: 767, height: 360 });
+    const { menu, nav, workspace } = navigation(page);
+    const settings = nav.getByRole('button', { name: /^设置$|^Settings$/ });
+    await menu.click();
+    await settings.click();
+    await expect(workspace.getByRole('heading', { name: /^主题$|^Theme$/ })).toBeVisible();
+    await page.evaluate(() => window.scrollTo(0, 470));
+    await expect.poll(() => scrollY(page)).toBeGreaterThan(420);
+    const position = await scrollY(page);
+
+    if (start === 'open drawer') {
+      await menu.click();
+      await expect(settings).toBeFocused();
+    } else {
+      await menu.focus();
+    }
+    await page.setViewportSize({ width: 768, height: 360 });
+    await expect(menu).toBeHidden();
+    await expect.poll(() => scrollY(page)).toBe(position);
+    await expect(workspace).toBeFocused();
+    await expect(workspace).toBeInViewport();
+
+    await page.setViewportSize({ width: 767, height: 360 });
+    await expect(menu).toHaveAttribute('aria-expanded', 'false');
+    await expect(workspace).toBeFocused();
+    expect(await scrollY(page)).toBe(position);
+  });
+}
+
+test('UI-010: a pending logout survives reopening the drawer without a second activation', async ({ authedPage: page }) => {
+  await page.setViewportSize({ width: 390, height: 420 });
+  const { menu, sidebar, nav, logout } = navigation(page);
+  let releaseLogout = () => {};
+  const pendingLogout = new Promise<void>(resolve => { releaseLogout = resolve; });
+  let requests = 0;
+  await page.route('**/api/v1/auth/logout', async route => {
+    requests += 1;
+    await pendingLogout;
+    await route.continue();
+  });
+
+  try {
+    await menu.click();
+    await logout.click();
+    await expect.poll(() => requests).toBe(1);
+    await expect(sidebar).toBeHidden();
+    await expect(page.locator('html')).not.toHaveCSS('overflow-y', 'hidden');
+    await expect.soft(menu).toBeFocused({ timeout: 2_000 });
+    await menu.click();
+    await expect(logout).toBeDisabled();
+    const settings = nav.getByRole('button').last();
+    await settings.focus();
+    await page.keyboard.press('Tab');
+    await expect(nav.getByRole('button').first()).toBeFocused();
+    await page.keyboard.press('Shift+Tab');
+    await expect(settings).toBeFocused();
+
+    const bounds = (await logout.boundingBox())!;
+    await page.mouse.click(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+  } finally {
+    releaseLogout();
+  }
+  await expect(page.getByRole('heading', { name: /登录 Deve Sub|Sign in to Deve Sub/ })).toBeVisible();
+  expect(requests).toBe(1);
+  await expect(page.locator('html')).not.toHaveCSS('overflow-y', 'hidden');
 });
 
 test('UI-010: dark drawer fits 320 px and 390 by 844, and reload starts closed', async ({ authedPage: page }, info) => {

@@ -144,7 +144,10 @@ cases:
     dimensions: []
     preconditions: []
     steps: []
-    assertions: ["导航、表格和对话框可使用键盘"]
+    assertions:
+      - 导航、表格和对话框可使用键盘
+      - 矮屏抽屉的退出操作可达，中间导航独立滚动，关闭后保留正文滚动位置
+      - 抽屉打开时焦点留在导航内，退出或跨断点时恢复可用的背景与焦点
     fixtures: []
     evidence:
       tests:
@@ -154,6 +157,7 @@ cases:
         - "tests/e2e/functional/source-form.ui.spec.ts::FUNC-SOURCE-DELETE"
         - "tests/e2e/functional/source-form.ui.spec.ts::FUNC-SOURCE-FORM"
         - "tests/e2e/specs/ui-010-keyboard-nav.spec.ts::UI-010"
+        - "tests/e2e/specs/ui-010-mobile-navigation.spec.ts::UI-010"
         - "tests/e2e/functional/import.ui.spec.ts::FUNC-IMPORT-RETURN"
       status: pass
   - id: AUTH-001

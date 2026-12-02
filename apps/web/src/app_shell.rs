@@ -1,0 +1,258 @@
+//! Authenticated navigation and its browser-owned focus lifecycle.
+
+use std::rc::Rc;
+
+use dioxus::prelude::*;
+use wasm_bindgen::{JsCast, closure::Closure};
+use web_sys::{Document, Event, FocusOptions, HtmlElement, MediaQueryList};
+
+use super::{Page, components::LanguageSwitcher};
+use crate::{
+    i18n::{Language, t},
+    theme,
+};
+
+const NAV_ITEMS: [(Page, &str); 8] = [
+    (Page::Dashboard, "nav.dashboard"),
+    (Page::Nodes, "nav.nodes"),
+    (Page::Sources, "nav.sources"),
+    (Page::Templates, "nav.templates"),
+    (Page::Subscriptions, "nav.subscriptions"),
+    (Page::Users, "nav.users"),
+    (Page::Audit, "nav.audit"),
+    (Page::Settings, "nav.settings"),
+];
+
+// Keep the focus transition on the same edge as Tailwind's md layout.
+const DESKTOP_QUERY: &str = "(min-width: 48rem)";
+const NAVIGATION_ID: &str = "app-navigation";
+const MENU_ID: &str = "app-menu-toggle";
+
+#[derive(Clone, Copy)]
+enum FocusTarget {
+    CurrentPage,
+    Menu,
+}
+
+struct ViewportListener {
+    query: MediaQueryList,
+    change: Closure<dyn FnMut(Event)>,
+}
+
+impl Drop for ViewportListener {
+    fn drop(&mut self) {
+        let _ = self
+            .query
+            .remove_event_listener_with_callback("change", self.change.as_ref().unchecked_ref());
+    }
+}
+
+fn document() -> Option<Document> {
+    web_sys::window()?.document()
+}
+
+fn apply_focus(target: FocusTarget) -> Option<()> {
+    let document = document()?;
+    let element = match target {
+        FocusTarget::CurrentPage => document
+            .get_element_by_id(NAVIGATION_ID)?
+            .query_selector("nav button[aria-current='page']")
+            .ok()??,
+        FocusTarget::Menu => document.get_element_by_id(MENU_ID)?,
+    };
+    let element = element.dyn_into::<HtmlElement>().ok()?;
+    let options = FocusOptions::new();
+    // The selected item may need to scroll into the drawer. Returning to the
+    // sticky menu must leave the workspace at its existing scroll position.
+    options.set_prevent_scroll(matches!(target, FocusTarget::Menu));
+    element.focus_with_options(&options).ok()
+}
+
+fn wrap_tab(event: &KeyboardEvent) -> Option<()> {
+    if event
+        .modifiers()
+        .intersects(Modifiers::ALT | Modifiers::CONTROL | Modifiers::META)
+    {
+        return None;
+    }
+    let document = document()?;
+    let sidebar = document.get_element_by_id(NAVIGATION_ID)?;
+    let first = sidebar.query_selector("nav button").ok()??;
+    let last = sidebar.query_selector("footer button").ok()??;
+    let active = document.active_element()?;
+    let target = if event.modifiers().contains(Modifiers::SHIFT) {
+        (active == first).then_some(last)?
+    } else {
+        (active == last).then_some(first)?
+    };
+    // Chromium can leave a modal for browser chrome at the tab boundary.
+    event.prevent_default();
+    target.dyn_into::<HtmlElement>().ok()?.focus().ok()
+}
+
+#[component]
+pub(super) fn AppShell(
+    mut lang: Signal<Language>,
+    mut page: Signal<Page>,
+    on_logout: EventHandler<()>,
+    children: Element,
+) -> Element {
+    let viewport = use_hook(|| web_sys::window()?.match_media(DESKTOP_QUERY).ok().flatten());
+    let mut desktop = use_signal(|| viewport.as_ref().is_some_and(MediaQueryList::matches));
+    let mut open = use_signal(|| false);
+    let mut next_focus = use_signal(|| None::<FocusTarget>);
+
+    use_hook(move || {
+        let query = viewport?;
+        let watched = query.clone();
+        let change = Closure::<dyn FnMut(Event)>::new(move |_| {
+            let wide = watched.matches();
+            // Read focus while both the old sidebar and menu still have their
+            // previous visibility. Changing layout must not replace the nav DOM.
+            let target = document().and_then(|document| {
+                let active = document.active_element()?;
+                if wide && active.id() == MENU_ID {
+                    Some(FocusTarget::CurrentPage)
+                } else if !wide
+                    && document
+                        .get_element_by_id(NAVIGATION_ID)?
+                        .contains(Some(&active))
+                {
+                    Some(FocusTarget::Menu)
+                } else {
+                    None
+                }
+            });
+            next_focus.set(target);
+            open.set(false);
+            desktop.set(wide);
+        });
+        query
+            .add_event_listener_with_callback("change", change.as_ref().unchecked_ref())
+            .ok()?;
+        Some(Rc::new(ViewportListener { query, change }))
+    });
+
+    use_effect(move || {
+        let requested = *next_focus.read();
+        if let Some(target) = requested {
+            // Wait for the destination to be visible and for inert to be removed.
+            let _ = apply_focus(target);
+            next_focus.set(None);
+        }
+    });
+
+    let narrow = !*desktop.read();
+    let drawer = narrow && *open.read();
+    let visibility = if drawer {
+        "flex app-navigation-drawer"
+    } else if narrow {
+        "hidden md:flex"
+    } else {
+        "flex"
+    };
+    let l = *lang.read();
+    let mut dismiss = move || {
+        open.set(false);
+        next_focus.set(Some(FocusTarget::Menu));
+    };
+
+    rsx! {
+        div { class: "flex min-h-screen bg-stone-50 text-stone-900 dark:bg-stone-950 dark:text-stone-100",
+            if drawer {
+                div {
+                    class: "fixed inset-0 z-30 bg-black/30 md:hidden",
+                    aria_hidden: "true",
+                    onclick: move |_| dismiss(),
+                }
+            }
+
+            aside {
+                id: NAVIGATION_ID,
+                class: "app-navigation {visibility} w-56 shrink-0 flex-col border-r border-stone-200 bg-white dark:border-stone-800 dark:bg-stone-900",
+                role: drawer.then_some("dialog"),
+                aria_modal: drawer.then_some("true"),
+                aria_labelledby: drawer.then_some("app-navigation-title"),
+                onkeydown: move |event| {
+                    if !drawer { return; }
+                    match event.key() {
+                        Key::Escape => {
+                            event.prevent_default();
+                            dismiss();
+                        }
+                        Key::Tab => { let _ = wrap_tab(&event); }
+                        _ => {}
+                    }
+                },
+                div { class: "flex h-16 shrink-0 items-center px-6",
+                    span { id: "app-navigation-title", class: "text-lg font-bold text-amber-600 dark:text-amber-500", "Deve Sub" }
+                }
+                nav { class: "flex-1 space-y-1 p-4",
+                    for (target, label_key) in NAV_ITEMS {
+                        {
+                            let current = *page.read() == target;
+                            let class = if current {
+                                "flex w-full items-center gap-3 rounded-md bg-amber-50 px-3 py-2 text-sm font-medium text-amber-700 dark:bg-amber-900/20 dark:text-amber-400"
+                            } else {
+                                "flex w-full items-center gap-3 rounded-md px-3 py-2 text-sm font-medium text-stone-600 hover:bg-stone-100 dark:text-stone-300 dark:hover:bg-stone-800"
+                            };
+                            rsx! {
+                                button {
+                                    key: "{label_key}",
+                                    class: "{class}",
+                                    aria_current: current.then_some("page"),
+                                    onclick: move |_| {
+                                        page.set(target);
+                                        if drawer { dismiss(); }
+                                    },
+                                    {t(l, label_key)}
+                                }
+                            }
+                        }
+                    }
+                }
+                footer { class: "shrink-0 border-t border-stone-200 p-4 dark:border-stone-800",
+                    button {
+                        class: "flex w-full items-center gap-3 rounded-md px-3 py-2 text-sm font-medium text-stone-600 hover:bg-stone-100 dark:text-stone-300 dark:hover:bg-stone-800",
+                        onclick: move |_| {
+                            open.set(false);
+                            on_logout.call(());
+                        },
+                        {t(l, "auth.logout")}
+                    }
+                }
+            }
+
+            div {
+                class: "flex min-w-0 flex-1 flex-col",
+                "inert": drawer.then_some(""),
+                header {
+                    class: "sticky top-0 z-20 flex h-16 items-center justify-between border-b border-stone-200 bg-white px-4 md:static md:z-auto dark:border-stone-800 dark:bg-stone-900",
+                    if narrow {
+                        button {
+                            id: MENU_ID,
+                            class: "rounded-md p-2 text-stone-500 hover:bg-stone-100 dark:text-stone-400 dark:hover:bg-stone-800",
+                            aria_label: "Menu",
+                            aria_expanded: drawer,
+                            aria_controls: NAVIGATION_ID,
+                            onclick: move |_| {
+                                open.set(true);
+                                next_focus.set(Some(FocusTarget::CurrentPage));
+                            },
+                            "☰"
+                        }
+                    }
+                    h1 { class: "text-sm font-semibold text-stone-400 dark:text-stone-500", {t(l, "app.title")} }
+                    LanguageSwitcher {
+                        lang,
+                        on_change: move |value: Language| {
+                            theme::save_language(value);
+                            lang.set(value);
+                        },
+                    }
+                }
+                main { class: "flex-1 overflow-y-auto p-6", {children} }
+            }
+        }
+    }
+}

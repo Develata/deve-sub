@@ -148,6 +148,13 @@ cannot withdraw that contribution or replace manual overrides/tags. The storage
 adapter uses the existing persisted node label for independent provenance and
 live bindings for remote labels.
 
+### Source listing boundary (M4)
+
+`SourceRepository::list_page` reads sources in ascending ID order after the
+exclusive cursor. Page size is bounded to 1–100. A continuation contains the
+last returned ID only when the same read finds a later row. The adapter decodes
+and decrypts only sources in the requested page.
+
 ### Source cache invalidation (M4/M5)
 
 `UpdateSourceRequest.url` is optional: omission/null retains the current secret,

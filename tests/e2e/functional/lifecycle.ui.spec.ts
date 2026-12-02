@@ -1,18 +1,28 @@
 import { test, expect, navigate, templateYaml } from './fixture';
 
 test('FUNC-PAGINATION sources, templates and subscriptions remain reachable beyond the first page', async ({ api, page }) => {
+  const sourcesLabel = /^订阅源$|^Sources$/;
+  const loadMore = page.getByRole('button', { name: /加载更多|Load more/i });
   const templates: string[] = [];
   for (let i = 0; i < 51; i++) {
     const name = `Fixture-${String(i).padStart(2, '0')}`;
     const response = await api.post('/api/v1/templates', { data: { name, spec_yaml: templateYaml(name) } });
     expect(response.status()).toBe(201); templates.push((await response.json()).template.id);
     expect((await api.post('/api/v1/subscriptions', { data: { name, slug: `fixture-${i}`, template_id: templates[0], profile: 'mihomo', node_selection: { mode: 'dynamic' } } })).status()).toBe(201);
-    if (i < 21) expect((await api.post('/api/v1/sources', { data: { name, source_type: 'uri_list', url: `https://source-${i}.example.com/sub` } })).status()).toBe(201);
+    if (i < 20) expect((await api.post('/api/v1/sources', { data: { name, source_type: 'uri_list', url: `https://source-${i}.example.com/sub` } })).status()).toBe(201);
   }
-  for (const [label, count] of [[/^订阅源$|^Sources$/, 21], [/^模板$|^Templates$/, 51], [/^长期订阅$|^Subscriptions$/, 51]] as const) {
+  await navigate(page, sourcesLabel);
+  await expect(page.locator('tbody tr')).toHaveCount(20);
+  await expect(loadMore).toHaveCount(0);
+  expect((await api.post('/api/v1/sources', { data: {
+    name: 'Fixture-20', source_type: 'uri_list', url: 'https://source-20.example.com/sub',
+  } })).status()).toBe(201);
+
+  for (const [label, count] of [[sourcesLabel, 21], [/^模板$|^Templates$/, 51], [/^长期订阅$|^Subscriptions$/, 51]] as const) {
     await navigate(page, label);
-    await page.getByRole('button', { name: /加载更多|Load more/i }).click();
+    await loadMore.click();
     await expect(page.locator('tbody tr')).toHaveCount(count);
+    if (label === sourcesLabel) await expect(loadMore).toHaveCount(0);
   }
   await page.getByRole('button', { name: /^添加订阅$|^Add Subscription$/ }).click();
   await expect(page.getByRole('dialog').locator('select').first().locator('option')).toHaveCount(51);

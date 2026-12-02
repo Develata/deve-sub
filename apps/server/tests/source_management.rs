@@ -13,6 +13,8 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use tower::ServiceExt;
 
+#[path = "source_management/pagination.rs"]
+mod pagination;
 #[path = "source_management/secret_update.rs"]
 mod secret_update;
 

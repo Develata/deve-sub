@@ -13,6 +13,14 @@ use super::{Source, SourceConfigUpdate, SourceSnapshot};
 use crate::node_override::{NodeOverride, Tag};
 use crate::{Node, ProtocolKind};
 
+/// A bounded page of sources in ascending ID order.
+pub struct SourcePage {
+    /// Sources returned for the current page.
+    pub sources: Vec<Source>,
+    /// The last returned ID when at least one more source exists.
+    pub next_cursor: Option<SourceId>,
+}
+
 /// Storage boundary for source aggregates.
 #[async_trait]
 pub trait SourceRepository: Send + Sync {
@@ -40,6 +48,14 @@ pub trait SourceRepository: Send + Sync {
     /// Returns up to `limit` sources whose ULID is strictly greater than
     /// `cursor` (or all sources if `cursor` is `None`), ordered by `id`.
     async fn list(&self, cursor: Option<SourceId>, limit: u32) -> Result<Vec<Source>, SourceError>;
+
+    /// List a page after the exclusive ID cursor, clamping the limit to 1–100.
+    /// Page contents and continuation are determined from the same read.
+    async fn list_page(
+        &self,
+        cursor: Option<SourceId>,
+        limit: u32,
+    ) -> Result<SourcePage, SourceError>;
 
     /// Update an existing source. Returns [`SourceError::SourceNotFound`]
     /// if the source does not exist, or `RefreshInProgress` while a Running

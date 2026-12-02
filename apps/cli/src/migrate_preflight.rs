@@ -15,11 +15,11 @@ pub(crate) async fn has_rows(pool: &SqlitePool, table: &str) -> Result<bool> {
     if !exists {
         return Ok(false);
     }
-    Ok(
-        sqlx::query_scalar(&format!("SELECT EXISTS(SELECT 1 FROM {})", quoted(table)))
-            .fetch_one(pool)
-            .await?,
-    )
+    // A table name cannot be bound in FROM, so escape it as an identifier.
+    let sql = format!("SELECT EXISTS(SELECT 1 FROM {})", quoted(table));
+    Ok(sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
+        .fetch_one(pool)
+        .await?)
 }
 
 pub(crate) async fn needs_key(pool: &SqlitePool) -> Result<bool> {
@@ -84,8 +84,10 @@ async fn has_ciphertext(pool: &SqlitePool) -> Result<bool> {
     .await
     .context("inspect secret-bearing tables")?;
     for table in tables {
+        // An archived table can shadow the table-valued form of this PRAGMA.
+        let table_info = format!("PRAGMA table_info({})", quoted(&table));
         let columns: Vec<(i64, String, String, i64, Option<String>, i64)> =
-            sqlx::query_as(&format!("PRAGMA table_info({})", quoted(&table)))
+            sqlx::query_as(sqlx::AssertSqlSafe(table_info))
                 .fetch_all(pool)
                 .await?;
         for (_, name, _, _, _, _) in columns {
@@ -100,7 +102,11 @@ async fn has_ciphertext(pool: &SqlitePool) -> Result<bool> {
                     quoted(&name),
                     quoted(&name)
                 );
-                if sqlx::query_scalar::<_, bool>(&sql).fetch_one(pool).await? {
+                // Archived schema names are data. Each SQL identifier is escaped by quoted().
+                if sqlx::query_scalar::<_, bool>(sqlx::AssertSqlSafe(sql))
+                    .fetch_one(pool)
+                    .await?
+                {
                     return Ok(true);
                 }
             }

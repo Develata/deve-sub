@@ -293,6 +293,31 @@ async fn populated_pre0015_and_management_implicit_upgrade_preserve_original_fie
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn legacy_table_named_like_table_info_does_not_shadow_preflight() {
+    let f = Fixture::new(28, false).await;
+    let pool = f.pool().await;
+    sqlx::query("CREATE TABLE pragma_table_info (note TEXT)")
+        .execute(&pool)
+        .await
+        .expect("legacy table");
+    sqlx::query("INSERT INTO pragma_table_info (note) VALUES ('retained')")
+        .execute(&pool)
+        .await
+        .expect("legacy row");
+    pool.close().await;
+
+    success(&f.run(&["migrate"], None, &[]).await);
+
+    let pool = f.pool().await;
+    let note: String = sqlx::query_scalar("SELECT note FROM pragma_table_info")
+        .fetch_one(&pool)
+        .await
+        .expect("migrated row");
+    assert_eq!(note, "retained");
+    pool.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn supplied_key_never_first_binds_unverified_existing_ciphertext() {
     let f = Fixture::new(28, false).await;
     let pool = f.pool().await;

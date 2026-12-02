@@ -2549,6 +2549,7 @@ cases:
         - "apps/cli/tests/migration_safety.rs::missing_wrong_key_and_backup_io_failure_leave_schema_unchanged"
         - "apps/cli/tests/migration_safety.rs::failed_staged_payload_conversion_keeps_live_database_and_rollback_pair"
         - "apps/cli/tests/migration_safety.rs::populated_pre0015_and_management_implicit_upgrade_preserve_original_fields"
+        - "apps/cli/tests/migration_safety.rs::legacy_table_named_like_table_info_does_not_shadow_preflight"
         - "apps/cli/tests/migration_safety.rs::supplied_key_never_first_binds_unverified_existing_ciphertext"
         - "apps/cli/tests/migration_safety.rs::probe_counter_and_pre_binding_hmac_state_require_original_key_verification"
         - "apps/cli/tests/migration_safety.rs::traffic_projection_backfill_is_verified_without_rejecting_valid_new_rows"

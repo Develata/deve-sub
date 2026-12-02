@@ -204,11 +204,12 @@ async fn interrupted_backfill_rolls_back_all_payloads_and_key_binding() {
     insert_legacy(&f, &second).await;
     run_migrations(&f.pool).await.expect("schema");
     let before = payloads(&f).await;
-    sqlx::query(&format!(
+    // SQLite trigger definitions cannot bind this typed fixture ID.
+    sqlx::query(sqlx::AssertSqlSafe(format!(
         "CREATE TRIGGER fixture_disk_failure BEFORE UPDATE ON generation_cache \
          WHEN OLD.id = '{}' BEGIN SELECT RAISE(ABORT, 'fixture write failure'); END",
         second.id,
-    ))
+    )))
     .execute(&f.pool)
     .await
     .expect("failure injection");

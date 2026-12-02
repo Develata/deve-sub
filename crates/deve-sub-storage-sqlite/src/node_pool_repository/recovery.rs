@@ -16,6 +16,13 @@ fn storage(error: sqlx::Error) -> SourceError {
     SourceError::Storage(error.to_string())
 }
 
+fn base_node_sql() -> sqlx::AssertSqlSafe<String> {
+    // The projection is static. Callers bind the node ID separately.
+    sqlx::AssertSqlSafe(format!(
+        "SELECT {NODE_COLUMNS} FROM nodes n LEFT JOIN node_overrides o ON o.node_id=n.id WHERE n.id=?"
+    ))
+}
+
 impl SqliteNodePoolRepository {
     /// Load the persisted base, never an override-adjusted identity. This also
     /// works before 0030; no recovery table is needed to inspect an old row.
@@ -24,8 +31,12 @@ impl SqliteNodePoolRepository {
             .master_key
             .as_deref()
             .ok_or_else(|| invalid("original master key required"))?;
-        let row: NodeRow=sqlx::query_as(&format!("SELECT {NODE_COLUMNS} FROM nodes n LEFT JOIN node_overrides o ON o.node_id=n.id WHERE n.id=?"))
-            .bind(id.to_string()).fetch_optional(&self.pool).await.map_err(storage)?.ok_or_else(||SourceError::NodeNotFound(id.to_string()))?;
+        let row: NodeRow = sqlx::query_as(base_node_sql())
+            .bind(id.to_string())
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(storage)?
+            .ok_or_else(|| SourceError::NodeNotFound(id.to_string()))?;
         let (revision, fingerprint): (i64, String) =
             sqlx::query_as("SELECT revision,identity_fingerprint FROM nodes WHERE id=?")
                 .bind(id.to_string())
@@ -130,8 +141,11 @@ impl SqliteNodePoolRepository {
                     ));
                 }
                 if let NodeSecurityChange::RestoreTls(tls) = &action.change {
-                    let row: NodeRow = sqlx::query_as(&format!("SELECT {NODE_COLUMNS} FROM nodes n LEFT JOIN node_overrides o ON o.node_id=n.id WHERE n.id=?"))
-                        .bind(action.node_id.to_string()).fetch_one(&mut *tx).await.map_err(storage)?;
+                    let row: NodeRow = sqlx::query_as(base_node_sql())
+                        .bind(action.node_id.to_string())
+                        .fetch_one(&mut *tx)
+                        .await
+                        .map_err(storage)?;
                     let base = row.base_node(key)?;
                     let recorded: String = sqlx::query_scalar(
                         "SELECT resulting_fingerprint FROM node_security_recovery WHERE node_id=?",
@@ -207,8 +221,11 @@ impl SqliteNodePoolRepository {
                             "restored TLS pin policy is incomplete or unsupported",
                         ));
                     }
-                    let row:NodeRow=sqlx::query_as(&format!("SELECT {NODE_COLUMNS} FROM nodes n LEFT JOIN node_overrides o ON o.node_id=n.id WHERE n.id=?"))
-                        .bind(action.node_id.to_string()).fetch_one(&mut *tx).await.map_err(storage)?;
+                    let row: NodeRow = sqlx::query_as(base_node_sql())
+                        .bind(action.node_id.to_string())
+                        .fetch_one(&mut *tx)
+                        .await
+                        .map_err(storage)?;
                     let mut base = row.base_node(key)?;
                     if matches!(base.config, ProtocolConfig::Unsupported(_)) {
                         return Err(invalid(
@@ -259,8 +276,11 @@ impl SqliteNodePoolRepository {
                 ));
             }
             if let NodeSecurityChange::RestoreTls(tls) = &action.change {
-                let row: NodeRow = sqlx::query_as(&format!("SELECT {NODE_COLUMNS} FROM nodes n LEFT JOIN node_overrides o ON o.node_id=n.id WHERE n.id=?"))
-                    .bind(action.node_id.to_string()).fetch_one(&mut *tx).await.map_err(storage)?;
+                let row: NodeRow = sqlx::query_as(base_node_sql())
+                    .bind(action.node_id.to_string())
+                    .fetch_one(&mut *tx)
+                    .await
+                    .map_err(storage)?;
                 let base = row.base_node(key)?;
                 if base.tls.as_ref() != Some(tls)
                     || node_fingerprint(&base, Some(key))? != resulting_fingerprint

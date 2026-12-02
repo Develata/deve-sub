@@ -103,7 +103,8 @@ async fn protected(
     let mut snapshot = BTreeMap::new();
     for table in tables {
         let columns: Vec<(i64, String, String, i64, Option<String>, i64)> =
-            sqlx::query_as(&format!("PRAGMA table_info(\"{table}\")"))
+            sqlx::query_as("SELECT * FROM pragma_table_info(?)")
+                .bind(&table)
                 .fetch_all(pool)
                 .await
                 .expect("columns");
@@ -119,10 +120,11 @@ async fn protected(
             })
             .map(|(_, name, _, _, _, _)| format!("quote(\"{name}\")"))
             .collect::<Vec<_>>();
-        let rows = sqlx::query(&format!(
+        // Names come from the fixture's repository-owned migration schema.
+        let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {} FROM \"{table}\" ORDER BY rowid",
             selected.join(",")
-        ))
+        )))
         .fetch_all(pool)
         .await
         .expect("snapshot");

@@ -29,7 +29,6 @@ COPY Cargo.toml Cargo.lock ./
 COPY crates/ crates/
 COPY apps/ apps/
 COPY tools/ tools/
-COPY vendor/ vendor/
 COPY migrations/ migrations/
 COPY scripts/ scripts/
 # WHY: the Web template editor embeds this preset with include_str! at compile time.

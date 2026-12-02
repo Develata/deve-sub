@@ -76,10 +76,11 @@ fn apply_focus(target: FocusTarget) -> Option<()> {
                 let rect = element.get_bounding_client_rect();
                 rect.height() > 0.0 && rect.top() >= 0.0 && rect.bottom() <= height
             };
-            if document
-                .active_element()
-                .is_some_and(|active| sidebar.contains(Some(&active)) && visible(&active))
-            {
+            if document.active_element().is_some_and(|active| {
+                sidebar.contains(Some(&active))
+                    && !sidebar.is_same_node(Some(&active))
+                    && visible(&active)
+            }) {
                 return Some(());
             }
             // The desktop sidebar scrolls with the document. When its controls
@@ -131,10 +132,11 @@ fn wrap_tab(event: &KeyboardEvent) -> Option<()> {
     let first = buttons.item(0)?;
     let last = buttons.item(buttons.length().checked_sub(1)?)?;
     let active = document.active_element()?;
+    let at_drawer = sidebar.is_same_node(Some(&active));
     let target = if event.modifiers().contains(Modifiers::SHIFT) {
-        first.is_same_node(Some(&active)).then_some(last)?
+        (at_drawer || first.is_same_node(Some(&active))).then_some(last)?
     } else {
-        last.is_same_node(Some(&active)).then_some(first)?
+        (at_drawer || last.is_same_node(Some(&active))).then_some(first)?
     };
     // Chromium can leave a modal for browser chrome at the tab boundary.
     event.prevent_default();
@@ -229,6 +231,8 @@ pub(super) fn AppShell(
                 role: drawer.then_some("dialog"),
                 aria_modal: drawer.then_some("true"),
                 aria_labelledby: drawer.then_some("app-navigation-title"),
+                // Pointer clicks on the drawer's blank areas must keep its key handler reachable.
+                tabindex: drawer.then_some("-1"),
                 onkeydown: move |event| {
                     if !drawer { return; }
                     match event.key() {

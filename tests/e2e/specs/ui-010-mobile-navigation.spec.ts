@@ -146,6 +146,47 @@ test('UI-010: the short drawer focuses the current item, wraps Tab, and returns 
   await page.screenshot({ path: info.outputPath('short-escape-focus.png') });
 });
 
+test('UI-010: Escape closes the drawer after clicking its noninteractive title', async ({ authedPage: page }) => {
+  await page.setViewportSize({ width: 390, height: 420 });
+  const { menu, sidebar, nav, workspace } = navigation(page);
+  await wheelOver(page, 330, 230, 120);
+  await expect.poll(() => scrollY(page)).toBeGreaterThan(0);
+  const position = await scrollY(page);
+
+  await menu.click();
+  await expect(nav.getByRole('button').first()).toBeFocused();
+  await sidebar.getByText('Deve Sub', { exact: true }).click();
+  await page.keyboard.press('Escape');
+
+  await expect(sidebar).toBeHidden();
+  await expect(menu).toBeFocused();
+  await expect(menu).toHaveAttribute('aria-expanded', 'false');
+  expect(await workspace.evaluate(el => el.closest('[inert]'))).toBeNull();
+  expect(await scrollY(page)).toBe(position);
+});
+
+test('UI-010: Tab stays inside the drawer after clicking its noninteractive title', async ({ authedPage: page }) => {
+  await page.setViewportSize({ width: 390, height: 420 });
+  const { menu, sidebar, nav, logout } = navigation(page);
+  await menu.click();
+  const title = sidebar.getByText('Deve Sub', { exact: true });
+  const first = nav.getByRole('button').first();
+  await expect(first).toBeFocused();
+  await title.click();
+  await page.keyboard.press('Shift+Tab');
+  await expect(logout).toBeFocused();
+
+  await title.click();
+  await page.keyboard.press('Tab');
+  await expect(first).toBeFocused();
+
+  await page.setViewportSize({ width: 767, height: 844 });
+  await title.click();
+  await page.setViewportSize({ width: 768, height: 844 });
+  await expect(menu).toBeHidden();
+  await expect(first).toBeFocused();
+});
+
 test('UI-010: 767 to 768 and back preserves the page, scroll and applicable focus', async ({ authedPage: page }, info) => {
   await page.setViewportSize({ width: 767, height: 420 });
   const { menu, sidebar, nav, workspace } = navigation(page);
@@ -386,6 +427,13 @@ test.describe('mobile touch input', () => {
     expect(await scrollY(page)).toBe(position);
     await page.touchscreen.tap(330, 210);
     await expect(sidebar).toBeHidden();
+    expect(await scrollY(page)).toBe(position);
+
+    await menu.tap();
+    await sidebar.getByText('Deve Sub', { exact: true }).tap();
+    await page.keyboard.press('Escape');
+    await expect(sidebar).toBeHidden();
+    await expect(menu).toBeFocused();
     expect(await scrollY(page)).toBe(position);
   });
 });

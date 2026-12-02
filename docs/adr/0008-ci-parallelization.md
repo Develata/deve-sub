@@ -156,6 +156,12 @@ running jobs disabled. Every job now has a finite explicit timeout.
 
 See [GitHub workflow concurrency and timeout semantics](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax).
 
+## 2026-11-27 scheduling amendment
+
+Main commit `5016f90` ended the nightly baseline and weekly long soak.
+The baseline runs for pull requests, configured push branches, and release
+workflow calls. Operators start the optional long soak by manual dispatch.
+
 ## References
 
 - `.github/workflows/ci.yml` — WHY comments carry the change-set labels

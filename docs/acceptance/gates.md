@@ -350,7 +350,7 @@ requires operator recovery; this test does not establish automatic boot recovery
 
 ## Long soak and control-plane boundaries
 
-The separate `optional-long-soak` workflow runs 1800 seconds weekly or manually,
+The separate `optional-long-soak` workflow runs 1800 seconds on manual dispatch,
 with a 75-minute job limit and 90-day JSON retention. The ordinary CI gate retains
 90 seconds. Reports include initial/peak/final RSS, FD, WAL and DB, per-cycle and
 per-second tail slopes, page/freelist counts, history rows and task/limiter counts.

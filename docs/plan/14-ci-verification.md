@@ -10,8 +10,10 @@ the original parallelization decision. Product behavior and the production
 
 ## Static execution and final gate
 
-Every supported CI event runs the explicit `ci-non-browser` profile. The
-verification backup branch is a supported push target, not publication authority.
+Pull requests, configured push branches, and release workflow calls run the
+explicit `ci-non-browser` profile. Configured push branches include the
+verification backup branch. Scheduled baseline execution ended with main's
+2026-11-27 CI change.
 Rust shards retain the exact locked/all-targets/all-features command and every
 workspace member once. Rust, audit, WASM, compatibility, DNS, native installer,
 Docker, soak, HTTP API and process-lifecycle checks remain required. No browser
@@ -207,8 +209,8 @@ Rust toolchains and Cargo.lock do not invalidate this tool-only cache. A hit
 must report the expected version; a miss builds from locked source. Cache hits
 never substitute for WASM build, artifact verification or runtime acceptance.
 
-Long application soak is a separate optional manual/weekly workflow. The main
-baseline keeps its 90-second regression soak. Long-run reports retain time and
+Operators start the separate optional long soak by manual dispatch. The main
+baseline runs the 90-second regression soak. Long-run reports retain time and
 work-normalized slopes and SQLite free/page counts; no full VACUUM is automatic.
 
 The Web job also regenerates the committed Tailwind CSS using the pinned

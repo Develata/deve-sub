@@ -134,7 +134,10 @@ mod tests {
 
     use super::*;
     use ed25519_dalek::{Signer, SigningKey};
-    use rand::rngs::OsRng;
+
+    fn test_signing_key() -> SigningKey {
+        SigningKey::from_bytes(&rand::random())
+    }
 
     /// Generate a signing keypair, create a manifest, sign it, and verify.
     /// This is the happy-path round-trip. Uses a freshly generated key (not
@@ -158,8 +161,7 @@ mod tests {
 
     #[test]
     fn sign_verify_round_trip() {
-        let mut rng = OsRng;
-        let signing_key = SigningKey::generate(&mut rng);
+        let signing_key = test_signing_key();
         let assets = vec![ManifestAsset {
             name: "deve-sub-linux-amd64".to_owned(),
             sha256: "abc123".to_owned(),
@@ -181,8 +183,7 @@ mod tests {
 
     #[test]
     fn tampered_manifest_rejected() {
-        let mut rng = OsRng;
-        let signing_key = SigningKey::generate(&mut rng);
+        let signing_key = test_signing_key();
         let (mut json, sig) =
             make_signed_manifest(&signing_key, "0.2.0", "x86_64-unknown-linux-gnu", vec![]);
         // Tamper: flip a byte in the JSON.
@@ -194,12 +195,11 @@ mod tests {
 
     #[test]
     fn wrong_key_rejected() {
-        let mut rng = OsRng;
-        let signing_key = SigningKey::generate(&mut rng);
+        let signing_key = test_signing_key();
         let (json, sig) =
             make_signed_manifest(&signing_key, "0.2.0", "x86_64-unknown-linux-gnu", vec![]);
         // Different key.
-        let other_key = SigningKey::generate(&mut rng);
+        let other_key = test_signing_key();
         let result = verify_with_key(
             &other_key.verifying_key().to_bytes(),
             &json,
@@ -213,8 +213,7 @@ mod tests {
 
     #[test]
     fn malformed_signature_rejected() {
-        let mut rng = OsRng;
-        let signing_key = SigningKey::generate(&mut rng);
+        let signing_key = test_signing_key();
         let (json, _sig) =
             make_signed_manifest(&signing_key, "0.2.0", "x86_64-unknown-linux-gnu", vec![]);
         let bad_sig = [0u8; 64]; // 64 zero bytes — valid length, invalid signature
@@ -224,8 +223,7 @@ mod tests {
 
     #[test]
     fn truncated_signature_rejected() {
-        let mut rng = OsRng;
-        let signing_key = SigningKey::generate(&mut rng);
+        let signing_key = test_signing_key();
         let (json, _sig) =
             make_signed_manifest(&signing_key, "0.2.0", "x86_64-unknown-linux-gnu", vec![]);
         let bad_sig = [0u8; 32]; // too short
@@ -235,8 +233,7 @@ mod tests {
 
     #[test]
     fn base64_signature_round_trip() {
-        let mut rng = OsRng;
-        let signing_key = SigningKey::generate(&mut rng);
+        let signing_key = test_signing_key();
         let sig = signing_key.sign(b"test message");
         let encoded = signature_to_base64(&sig);
         let decoded = signature_from_base64(&encoded).unwrap();

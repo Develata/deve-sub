@@ -4,15 +4,13 @@
 //! execute SQL directly. See `docs/plan/03-architecture.md` §"Lightweight
 //! CQRS".
 
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
-
 use deve_sub_domain::{
     ProbeRun, ProbeRunRepository, ProbeRunStatus, ProbeSource, ProbeSourceAdapter, ProbeSourceKind,
     ProbeSourceRepository, ProbeSyncResult, ProbeType, SyncStatus, TrafficRecord,
     TrafficSourceKind,
 };
 use deve_sub_kernel::{ProbeRunId, ProbeSourceId, Timestamp};
+use tokio_util::sync::CancellationToken;
 
 use super::error::ProbeAppError;
 
@@ -219,8 +217,8 @@ pub async fn get_probe_run(
         .ok_or(ProbeAppError::RunNotFound)
 }
 
-/// Cancel a probe run by setting the cancellation flag. The runner observes
-/// the flag, aborts in-flight probes, skips pending probes, and marks the run `Cancelled`
+/// Signal the runner to abort in-flight probes, skip pending probes and mark
+/// the run `Cancelled`
 /// (NODE-016).
 ///
 /// # Errors
@@ -228,7 +226,7 @@ pub async fn get_probe_run(
 /// [`ProbeAppError::RunAlreadyTerminal`] if the run is already terminal.
 pub async fn cancel_probe_run(
     run_repo: &dyn ProbeRunRepository,
-    cancelled_flags: &std::collections::HashMap<ProbeRunId, Arc<AtomicBool>>,
+    cancellation: Option<CancellationToken>,
     id: ProbeRunId,
 ) -> Result<(), ProbeAppError> {
     let run = run_repo
@@ -240,14 +238,8 @@ pub async fn cancel_probe_run(
         return Err(ProbeAppError::RunAlreadyTerminal);
     }
 
-    // If the runner has a cancellation flag for this run, fire it. The runner
-    // observes the flag, drops in-flight probes, skips pending probes,
-    // then writes `Cancelled` with the collected
-    // results via `update_status`. The terminal guard on `update_status` (W-F)
-    // ensures a `Completed` write cannot overwrite a `Cancelled` row if the
-    // no-flag cancel branch already persisted it.
-    if let Some(flag) = cancelled_flags.get(&id) {
-        flag.store(true, Ordering::Relaxed);
+    if let Some(cancellation) = cancellation {
+        cancellation.cancel();
     } else {
         // The run hasn't been picked up by the runner yet. Mark it as
         // cancelled directly so the runner sees the terminal status when it

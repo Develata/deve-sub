@@ -15,6 +15,8 @@ mod tests;
 
 pub(crate) const CONCURRENCY_GROUP: &str = "ci-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}";
 pub(crate) const CANCEL_PR: &str = "${{ github.event_name == 'pull_request' }}";
+const WEB_CLIPPY_STEP: &str = "Lint WASM frontend";
+const WEB_CLIPPY_COMMAND: &str = "cargo clippy --locked -p deve-sub-web --target wasm32-unknown-unknown --features frontend --bin deve-sub-web -- -D warnings";
 
 pub(crate) fn workspace(metadata: &Value) -> Result<BTreeSet<String>> {
     let members = array(&metadata["workspace_members"])?;
@@ -91,6 +93,13 @@ pub(crate) fn validate(workflow: &Value, packages: &BTreeSet<String>) -> Result<
         "only PR multiarch may be skipped"
     );
     let count = rust_shards(&jobs["test"], packages)?;
+    let web = &jobs["web-wasm"];
+    reject_overrides(web)?;
+    ensure!(
+        named_step(web, WEB_CLIPPY_STEP)?
+            == &json!({"name": WEB_CLIPPY_STEP, "run": WEB_CLIPPY_COMMAND}),
+        "WASM frontend must run strict Clippy for the release target without conditions or overrides"
+    );
     normal::validate(
         &jobs["normal-non-browser"],
         &jobs["normal-non-browser-gate"],

@@ -5,7 +5,7 @@
 use dioxus::prelude::*;
 
 use crate::i18n::{Language, t};
-use crate::pages::user_modals::{UserModals, UserModalsProps};
+use crate::pages::user_modals::UserModals;
 use crate::pages::user_types::{
     CreateUserRequest, CreateUserResponse, ListUsersResponse, Modal, UserDto,
 };
@@ -15,15 +15,16 @@ pub struct UsersProps {
     lang: Signal<Language>,
 }
 
+#[component]
 pub fn UsersPage(props: UsersProps) -> Element {
     let l = *props.lang.read();
     let mut users = use_signal(Vec::<UserDto>::new);
     let mut loading = use_signal(|| true);
-    let mut error = use_signal(|| String::new());
+    let mut error = use_signal(String::new);
     let mut modal = use_signal(|| Modal::None);
-    let mut form_error = use_signal(|| String::new());
+    let mut form_error = use_signal(String::new);
     let mut saving = use_signal(|| false);
-    let mut info_msg = use_signal(|| String::new());
+    let mut info_msg = use_signal(String::new);
 
     let mut f_username = use_signal(String::new);
     let mut f_password = use_signal(String::new);

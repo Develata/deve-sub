@@ -5,7 +5,8 @@
 use crate::AppState;
 use axum::extract::FromRef;
 use deve_sub_application::{
-    DbHealthPort, GeoIpPort, JobSupervisor, LoginRateLimiter, SubscriptionFetcher,
+    CancellationFlags, DbHealthPort, GeoIpPort, JobSupervisor, LoginRateLimiter,
+    SubscriptionFetcher,
 };
 use deve_sub_domain::*;
 use deve_sub_security::MasterKey;
@@ -222,7 +223,8 @@ impl FromRef<AppState> for DeliveryState {
 #[derive(Clone)]
 pub struct ProbeState {
     pub(crate) audit_log_repo: Arc<dyn AuditLogRepository>,
-    pub(crate) cancelled_flags: Arc<Mutex<HashMap<deve_sub_kernel::ProbeRunId, Arc<AtomicBool>>>>,
+    pub(crate) cancelled_flags:
+        CancellationFlags<deve_sub_kernel::ProbeRunId, tokio_util::sync::CancellationToken>,
     pub(crate) job_supervisor: Arc<JobSupervisor>,
     pub(crate) latency_repo: Arc<dyn LatencyRecordRepository>,
     pub(crate) pool_repo: Arc<dyn NodePoolRepository>,

@@ -79,7 +79,7 @@ class Profiles(unittest.TestCase):
     def test_every_registered_primary_case_retains_one_execution_owner(self):
         ci=[c for g in suite.groups('ci-non-browser').values() for c in g['cases']]
         local=[c for g in suite.groups('local-browser').values() for c in g['cases']]
-        self.assertEqual((len(ci),len(local)),(18,151))
+        self.assertEqual((len(ci),len(local)),(20, 174))
         self.assertFalse(set(ci)&set(local))
         self.assertEqual(sum(len(g['cases']) for g in catalogue()['lanes'].values()),40)
 

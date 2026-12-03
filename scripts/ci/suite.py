@@ -28,7 +28,7 @@ def groups(profile):
         result['normal']['cases'] = [c for lane in catalogue()['lanes'].values()
                                      if lane['kind'] == 'playwright' for c in lane['cases']]
     all_cases = [c for group in result.values() for c in group['cases']]
-    expected_count = 18 if profile == 'ci-non-browser' else 151
+    expected_count = 20 if profile == 'ci-non-browser' else 174
     if len(all_cases) != expected_count or len(set(all_cases)) != expected_count:
         raise ValueError('suite registered case inventory changed')
     return result

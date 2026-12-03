@@ -37,6 +37,8 @@
       "cases": [
         "lifecycle.spec.ts::log setup failure removes state before a child exists::",
         "lifecycle.spec.ts::migration spawn failure removes state and closes its log::",
+        "lifecycle.spec.ts::failed child startup removes its state and preserves a ready sibling::",
+        "lifecycle.spec.ts::concurrent stops wait for the same child and cancel pending readiness::",
         "lifecycle.spec.ts::occupied port is rejected without adopting or stopping its owner::"
       ]
     }

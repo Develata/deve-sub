@@ -228,7 +228,8 @@ pub async fn template_list(args: TemplateListArgs) -> Result<()> {
     let templates =
         deve_sub_application::template::list_templates(&template_repo, None, Some(args.limit))
             .await
-            .context("list failed")?;
+            .context("list failed")?
+            .templates;
 
     if templates.is_empty() {
         println!("No templates found.");

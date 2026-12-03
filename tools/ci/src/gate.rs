@@ -87,7 +87,7 @@ pub(crate) fn evaluate_profile(needs: &Value, event: &str, profile: &str) -> Val
     json!({
         "schema_version": 3, "profile": profile,
         "full_acceptance_readiness": "NOT_ASSERTED",
-        "local_browser_scope": if profile == "ci-non-browser" { "NOT_RUN: 151 primary browser cases require local evidence" } else { "job aggregation only" }, "jobs": results,
+        "local_browser_scope": if profile == "ci-non-browser" { "NOT_RUN: 174 primary browser cases require local evidence" } else { "job aggregation only" }, "jobs": results,
         "status": if errors.is_empty() { "pass" } else { "fail" },
         "errors": errors, "case_execution": "not asserted by job aggregation",
     })

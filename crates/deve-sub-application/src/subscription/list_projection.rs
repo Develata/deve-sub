@@ -8,6 +8,15 @@ use deve_sub_kernel::{SubscriptionId, UserId};
 use super::error::map_subscription_error;
 use super::{SubscriptionAppError, SubscriptionWithShortCode, list_subscriptions};
 
+/// An owner-scoped page with current short codes and its continuation cursor.
+#[derive(Debug, Clone)]
+pub struct SubscriptionPageWithShortCodes {
+    /// Projected subscriptions on this page.
+    pub subscriptions: Vec<SubscriptionWithShortCode>,
+    /// The last returned ID when another subscription exists for the owner.
+    pub next_cursor: Option<SubscriptionId>,
+}
+
 /// List the owner's page with its current short codes using one bulk lookup.
 ///
 /// The authorized subscription page bounds the credential query. Codes for
@@ -21,9 +30,9 @@ pub async fn list_subscriptions_with_short_codes(
     owner_id: UserId,
     cursor: Option<SubscriptionId>,
     limit: Option<u32>,
-) -> Result<Vec<SubscriptionWithShortCode>, SubscriptionAppError> {
-    let subscriptions = list_subscriptions(sub_repo, owner_id, cursor, limit).await?;
-    let ids = subscriptions.iter().map(|s| s.id).collect::<Vec<_>>();
+) -> Result<SubscriptionPageWithShortCodes, SubscriptionAppError> {
+    let page = list_subscriptions(sub_repo, owner_id, cursor, limit).await?;
+    let ids = page.subscriptions.iter().map(|s| s.id).collect::<Vec<_>>();
     let mut codes: HashMap<_, _> = short_code_repo
         .find_by_subscriptions(&ids)
         .await
@@ -31,11 +40,16 @@ pub async fn list_subscriptions_with_short_codes(
         .into_iter()
         .map(|code| (code.subscription_id, code.code))
         .collect();
-    Ok(subscriptions
+    let subscriptions = page
+        .subscriptions
         .into_iter()
         .map(|subscription| SubscriptionWithShortCode {
             short_code: codes.remove(&subscription.id),
             subscription,
         })
-        .collect())
+        .collect();
+    Ok(SubscriptionPageWithShortCodes {
+        subscriptions,
+        next_cursor: page.next_cursor,
+    })
 }

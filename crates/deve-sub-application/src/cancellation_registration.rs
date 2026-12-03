@@ -5,20 +5,20 @@ use std::hash::Hash;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 
-/// Shared cancellation flags; only live jobs retain registrations.
-pub type CancellationFlags<K> = Arc<Mutex<HashMap<K, Arc<AtomicBool>>>>;
+/// Shared cancellation signals; only live jobs retain registrations.
+pub type CancellationFlags<K, S = Arc<AtomicBool>> = Arc<Mutex<HashMap<K, S>>>;
 
-/// Removes a job's cancellation flag on completion, panic, abort, or rejected
+/// Removes a job's cancellation signal on completion, panic, abort, or rejected
 /// admission. Construct before spawning and move the guard into the future:
 /// this also covers a future dropped before its first poll.
-pub struct CancellationRegistration<K: Eq + Hash> {
-    flags: CancellationFlags<K>,
+pub struct CancellationRegistration<K: Eq + Hash, S = Arc<AtomicBool>> {
+    flags: CancellationFlags<K, S>,
     id: K,
 }
 
-impl<K: Eq + Hash + Clone> CancellationRegistration<K> {
+impl<K: Eq + Hash + Clone, S> CancellationRegistration<K, S> {
     /// Register a fresh job identifier. Identifiers must be unique per job.
-    pub fn new(flags: CancellationFlags<K>, id: K, cancelled: Arc<AtomicBool>) -> Self {
+    pub fn new(flags: CancellationFlags<K, S>, id: K, cancelled: S) -> Self {
         flags
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -27,7 +27,7 @@ impl<K: Eq + Hash + Clone> CancellationRegistration<K> {
     }
 }
 
-impl<K: Eq + Hash> Drop for CancellationRegistration<K> {
+impl<K: Eq + Hash, S> Drop for CancellationRegistration<K, S> {
     fn drop(&mut self) {
         self.flags
             .lock()

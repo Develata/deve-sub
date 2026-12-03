@@ -32,7 +32,7 @@ async fn subscription_list_projects_current_codes_and_preserves_owner_pagination
     }
     let mut path = "/api/v1/subscriptions?limit=1".to_owned();
     let mut seen = Vec::new();
-    for _ in 0..2 {
+    for last in [false, true] {
         let response = router
             .clone()
             .oneshot(with_cookie(get(&path), &cookie))
@@ -46,10 +46,16 @@ async fn subscription_list_projects_current_codes_and_preserves_owner_pagination
         assert_eq!(rows[0]["short_code"], codes[id]);
         assert!(rows[0].get("token_plaintext").is_none());
         seen.push(id.to_owned());
-        path = format!(
-            "/api/v1/subscriptions?limit=1&cursor={}",
-            page["next_cursor"].as_str().expect("cursor")
-        );
+        if last {
+            assert!(
+                page["next_cursor"].is_null(),
+                "full final page ends pagination"
+            );
+        } else {
+            let cursor = page["next_cursor"].as_str().expect("cursor");
+            assert_eq!(cursor, id);
+            path = format!("/api/v1/subscriptions?limit=1&cursor={cursor}");
+        }
     }
     seen.sort();
     let mut expected = vec![first_id.to_owned(), second_id.to_owned()];
@@ -64,5 +70,6 @@ async fn subscription_list_projects_current_codes_and_preserves_owner_pagination
     )
     .await
     .expect("other owner");
-    assert!(other_owner.is_empty());
+    assert!(other_owner.subscriptions.is_empty());
+    assert!(other_owner.next_cursor.is_none());
 }

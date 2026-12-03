@@ -31,11 +31,12 @@ pub struct TwoFactorSettingsProps {
     lang: Signal<Language>,
 }
 
+#[component]
 pub fn TwoFactorSettings(props: TwoFactorSettingsProps) -> Element {
     let l = *props.lang.read();
     let mut enabled = use_signal(|| false);
     let mut phase = use_signal(|| Phase::Idle);
-    let mut error = use_signal(|| String::new());
+    let mut error = use_signal(String::new);
     let mut loading = use_signal(|| false);
     let mut verify_code = use_signal(String::new);
     let mut password = use_signal(String::new);

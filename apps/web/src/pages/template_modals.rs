@@ -21,6 +21,7 @@ pub struct TemplateModalsProps {
     on_submit: EventHandler<()>,
 }
 
+#[component]
 pub fn TemplateModals(mut props: TemplateModalsProps) -> Element {
     let l = *props.lang.read();
     let is_form_modal = matches!(*props.modal.read(), Modal::Create | Modal::Edit(_));

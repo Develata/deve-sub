@@ -16,6 +16,7 @@ pub struct AuditProps {
     lang: Signal<Language>,
 }
 
+#[component]
 pub fn AuditPage(props: AuditProps) -> Element {
     let l = *props.lang.read();
     let mut entries = use_signal(Vec::<AuditLogDto>::new);

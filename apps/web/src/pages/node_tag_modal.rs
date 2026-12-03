@@ -28,6 +28,7 @@ pub struct TagModalProps {
     on_catalog_change: EventHandler<()>,
 }
 
+#[component]
 pub fn TagModal(props: TagModalProps) -> Element {
     let l = *props.lang.read();
     let mut all_tags = use_signal(Vec::<TagDto>::new);
@@ -107,7 +108,7 @@ pub fn TagModal(props: TagModalProps) -> Element {
         spawn(async move {
             let result = if targets.len() == 1 {
                 let req = SetNodeTagsRequest { tag_ids: ids };
-                let path = format!("/nodes/{}/tags", &targets[0]);
+                let path = format!("/nodes/{}/tags", targets[0]);
                 send::<(), _>("PUT", &path, Some(&req)).await
             } else {
                 let assignments: Vec<NodeTagAssignmentDto> = targets
@@ -195,7 +196,7 @@ pub fn TagModal(props: TagModalProps) -> Element {
                         input {
                             class: "flex-1 rounded-md border border-line px-3 py-2 text-sm",
                             r#type: "text",
-                            placeholder: {t(l, "nodes.tag_new_name")},
+                            placeholder: t(l, "nodes.tag_new_name"),
                             value: "{new_tag_name}",
                             oninput: move |e| new_tag_name.set(e.value()),
                         }

@@ -4,7 +4,7 @@
 
 pub use deve_sub_contract::{
     ActiveTemplateVersionResponse, CreateTemplateRequest, GenerationResultDto,
-    ListTemplatesResponse, ListVersionsResponse, RollbackRequest, RollbackTemplateResponse,
+    ListTemplatesResponse, RollbackRequest, RollbackTemplateResponse,
     TemplateDto, TemplateResponse, TemplateVersionDto, UpdateTemplateRequest,
 };
 

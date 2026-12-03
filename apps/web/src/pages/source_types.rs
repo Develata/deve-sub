@@ -12,7 +12,7 @@ use crate::i18n::Language;
 /// Presentation labels and selection options for the shared source type.
 pub trait SourceTypePresentation: Sized {
     fn label(self, language: Language) -> &'static str;
-    fn as_str(self) -> &'static str;
+    fn as_str(&self) -> &'static str;
     fn from_str(value: &str) -> Self;
     const ALL: [Self; 8];
 }
@@ -33,7 +33,7 @@ impl SourceTypePresentation for SourceTypeDto {
         }
     }
 
-    fn as_str(self) -> &'static str {
+    fn as_str(&self) -> &'static str {
         match self {
             Self::Auto => "auto",
             Self::Base64 => "base64",

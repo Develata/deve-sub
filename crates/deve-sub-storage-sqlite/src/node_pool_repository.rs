@@ -13,6 +13,7 @@
 //! nodes with dedup but no source binding.
 
 mod chain;
+mod page;
 mod reconcile;
 mod recovery;
 mod write;
@@ -22,6 +23,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use async_trait::async_trait;
+use deve_sub_domain::source::NodePoolPage;
 use deve_sub_domain::{
     ImportResult, ItemParseStatus, Node, NodeChain, NodeChainEntry, NodeFilter, NodePoolEntry,
     NodePoolRepository, ReconcileInput, ReconcileResult, SourceError,
@@ -30,7 +32,7 @@ use deve_sub_kernel::{NodeId, NodeSourceBindingId, SourceItemId};
 use deve_sub_security::{MasterKey, PURPOSE_NODE_IDENTITY, envelope, identity_fingerprint};
 use sqlx::sqlite::SqlitePool;
 
-use crate::node_row::{NodeRow, SECURITY_BLOCKED, qualified_node_columns};
+use crate::node_row::{NodeRow, qualified_node_columns};
 use crate::timestamp::format_ts;
 
 /// Retention bound: newest snapshots kept per source; older ones are pruned
@@ -139,61 +141,16 @@ impl NodePoolRepository for SqliteNodePoolRepository {
         cursor: Option<NodeId>,
         limit: u32,
     ) -> Result<Vec<NodePoolEntry>, SourceError> {
-        // WHY: self-cap at 10_000 (matching the API layer's documented max in
-        // `apps/server/src/nodes.rs`) so a non-API caller cannot load+decrypt
-        // the entire pool in one call. Sibling list methods cap at 100 because
-        // their API layers also cap at 100; nodes has a higher API ceiling, so
-        // the storage cap matches it (SRC-020).
-        let limit_i: i64 = i64::from(limit.min(10_000));
+        self.read_nodes(filter, cursor, limit).await
+    }
 
-        let proto_json = match &filter.protocol {
-            Some(p) => Some(to_json(p)?),
-            None => None,
-        };
-
-        let mut sql = String::from("SELECT ");
-        sql.push_str(&qualified_node_columns());
-        sql.push_str(" FROM nodes n LEFT JOIN node_overrides o ON o.node_id = n.id WHERE 1=1");
-
-        if proto_json.is_some() {
-            sql.push_str(" AND n.protocol_kind = ?");
-        }
-        if filter.region.is_some() {
-            sql.push_str(" AND COALESCE(o.region, n.region) = ?");
-        }
-        if !filter.include_missing {
-            sql.push_str(" AND n.missing_from_source = 0");
-        }
-        if !filter.include_inactive {
-            sql.push_str(&format!(" AND NOT ({SECURITY_BLOCKED})"));
-            sql.push_str(
-                " AND n.status != 'unsupported' AND COALESCE(o.enabled, n.status = 'active') = 1",
-            );
-        }
-        if cursor.is_some() {
-            sql.push_str(" AND n.id > ?");
-        }
-        sql.push_str(" ORDER BY n.id ASC LIMIT ?");
-
-        let mut q = sqlx::query_as::<_, NodeRow>(sqlx::AssertSqlSafe(sql.as_str()));
-        if let Some(p) = &proto_json {
-            q = q.bind(p);
-        }
-        if let Some(region) = &filter.region {
-            q = q.bind(region);
-        }
-        if let Some(c) = cursor {
-            q = q.bind(c.to_string());
-        }
-        q = q.bind(limit_i);
-
-        let rows: Vec<NodeRow> = q
-            .fetch_all(&self.pool)
-            .await
-            .map_err(|e| SourceError::Storage(e.to_string()))?;
-        rows.iter()
-            .map(|r| r.to_pool_entry(self.master_key.as_deref()))
-            .collect()
+    async fn list_node_page(
+        &self,
+        filter: &NodeFilter,
+        cursor: Option<NodeId>,
+        limit: u32,
+    ) -> Result<NodePoolPage, SourceError> {
+        self.read_node_page(filter, cursor, limit).await
     }
 
     async fn get_node(&self, id: NodeId) -> Result<Option<NodePoolEntry>, SourceError> {

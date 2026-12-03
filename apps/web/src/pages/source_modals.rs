@@ -33,6 +33,7 @@ pub struct SourceModalsProps {
 }
 
 /// Render source editing and deletion without owning persistence.
+#[component]
 pub fn SourceModals(props: SourceModalsProps) -> Element {
     let SourceModalsProps {
         lang,

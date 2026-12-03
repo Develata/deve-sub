@@ -23,6 +23,7 @@ pub struct TemplateVersionsProps {
     on_confirm_rollback: EventHandler<TemplateVersionDto>,
 }
 
+#[component]
 pub fn TemplateVersions(props: TemplateVersionsProps) -> Element {
     let l = *props.lang.read();
     let is_versions_modal = matches!(*props.modal.read(), Modal::Versions(_));

@@ -8,11 +8,13 @@
 //! blueprint.
 
 use async_trait::async_trait;
+use deve_sub_domain::subscription::SubscriptionPage;
 use deve_sub_domain::{
     NodeSelector, Subscription, SubscriptionError, SubscriptionRepository, SubscriptionToken,
 };
 use deve_sub_kernel::{ShortCodeId, SubscriptionId, TemplateId, UserId};
 use sqlx::sqlite::SqlitePool;
+use sqlx::{FromRow, QueryBuilder, Sqlite};
 
 use crate::timestamp::{format_ts, parse_ts};
 
@@ -280,34 +282,46 @@ impl SubscriptionRepository for SqliteSubscriptionRepository {
         owner_id: UserId,
         cursor: Option<SubscriptionId>,
         limit: u32,
-    ) -> Result<Vec<Subscription>, SubscriptionError> {
-        let limit = limit.min(100) as i64;
-        let rows: Vec<SubscriptionRow> = match cursor {
-            Some(c) => sqlx::query_as(
-                "SELECT id, name, slug, owner_id, template_id, template_version_pin, profile, \
-                     node_selection, traffic_limit, expires_at, token_id, short_code_id, \
-                     enabled, created_at, updated_at FROM subscriptions \
-                     WHERE owner_id = ? AND id > ? ORDER BY id LIMIT ?",
-            )
-            .bind(owner_id.to_string())
-            .bind(c.to_string())
-            .bind(limit)
+    ) -> Result<SubscriptionPage, SubscriptionError> {
+        let limit = limit.min(100);
+        let mut query = QueryBuilder::<Sqlite>::new(concat!(
+            "SELECT id, name, slug, owner_id, template_id, template_version_pin, profile, ",
+            "node_selection, traffic_limit, expires_at, token_id, short_code_id, enabled, created_at, updated_at ",
+            "FROM subscriptions WHERE owner_id = ",
+        ));
+        query.push_bind(owner_id.to_string());
+        if let Some(cursor) = cursor {
+            query.push(" AND id > ").push_bind(cursor.to_string());
+        }
+        query
+            .push(" ORDER BY id LIMIT ")
+            .push_bind(i64::from(limit + 1));
+        let rows = query
+            .build()
             .fetch_all(&self.pool)
             .await
-            .map_err(|e| SubscriptionError::Storage(e.to_string()))?,
-            None => sqlx::query_as(
-                "SELECT id, name, slug, owner_id, template_id, template_version_pin, profile, \
-                     node_selection, traffic_limit, expires_at, token_id, short_code_id, \
-                     enabled, created_at, updated_at FROM subscriptions \
-                     WHERE owner_id = ? ORDER BY id LIMIT ?",
-            )
-            .bind(owner_id.to_string())
-            .bind(limit)
-            .fetch_all(&self.pool)
-            .await
-            .map_err(|e| SubscriptionError::Storage(e.to_string()))?,
+            .map_err(|error| SubscriptionError::Storage(error.to_string()))?;
+        let page_len = limit as usize;
+        let has_more = rows.len() > page_len;
+        // A later record contributes only its presence to this page.
+        let subscriptions = rows
+            .into_iter()
+            .take(page_len)
+            .map(|row| {
+                SubscriptionRow::from_row(&row)
+                    .map_err(|error| SubscriptionError::Storage(error.to_string()))?
+                    .to_domain()
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let next_cursor = if has_more {
+            subscriptions.last().map(|subscription| subscription.id)
+        } else {
+            None
         };
-        rows.iter().map(|r| r.to_domain()).collect()
+        Ok(SubscriptionPage {
+            subscriptions,
+            next_cursor,
+        })
     }
 
     async fn update(&self, subscription: &Subscription) -> Result<(), SubscriptionError> {

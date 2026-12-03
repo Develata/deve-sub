@@ -97,7 +97,7 @@ def verify(directory, expected_sha, source, release=False):
             or runtime.get('browser_path') != ready.get('executable_path')):
         raise ValueError('executed runtime differs from prepared browser or producer files')
     return {'profile': 'full-local-browser-evidence', 'status': 'PASS',
-            'source': report['source'], 'primary_browser_cases': 151,
+            'source': report['source'], 'primary_browser_cases': 174,
             'platform': report['platform'], 'full_native_device_acceptance': 'NOT_ASSERTED'}
 
 

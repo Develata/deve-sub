@@ -68,9 +68,9 @@ pub(super) fn validate(workflow: &Value) -> Result<()> {
         "separate evidence profiles required"
     );
     for (group, count) in [
-        ("legacy", 16),
-        ("functional-desktop", 48),
-        ("functional-mobile", 48),
+        ("legacy", 29),
+        ("functional-desktop", 53),
+        ("functional-mobile", 53),
     ] {
         ensure!(
             array(&local["groups"][group]["cases"])?.len() == count,
@@ -79,7 +79,7 @@ pub(super) fn validate(workflow: &Value) -> Result<()> {
     }
     ensure!(
         array(&api["groups"]["http-api"]["cases"])?.len() == 15
-            && array(&api["groups"]["lifecycle"]["cases"])?.len() == 3,
+            && array(&api["groups"]["lifecycle"]["cases"])?.len() == 5,
         "non-browser coverage lost"
     );
     ensure!(

@@ -106,7 +106,7 @@ pub(super) async fn list_templates(
             )
         })?;
 
-    let templates = template::list_templates(state.template_repo.as_ref(), cursor, Some(limit))
+    let page = template::list_templates(state.template_repo.as_ref(), cursor, Some(limit))
         .await
         .map_err(|e| {
             tracing::warn!(error = %e, "list_templates failed");
@@ -117,16 +117,9 @@ pub(super) async fn list_templates(
             )
         })?;
 
-    let next_cursor = if templates.len() as u32 >= limit {
-        templates.last().map(|t| t.id.to_string())
-    } else {
-        None
-    };
-
-    let template_dtos: Vec<_> = templates.iter().map(template_to_dto).collect();
     Ok(Json(ListTemplatesResponse {
-        templates: template_dtos,
-        next_cursor,
+        templates: page.templates.iter().map(template_to_dto).collect(),
+        next_cursor: page.next_cursor.map(|id| id.to_string()),
     }))
 }
 

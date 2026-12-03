@@ -18,6 +18,7 @@ pub struct SourcesProps {
     lang: Signal<Language>,
 }
 
+#[component]
 pub fn SourcesPage(props: SourcesProps) -> Element {
     let l = *props.lang.read();
     let mut sources = use_signal(Vec::<SourceDto>::new);
@@ -26,12 +27,12 @@ pub fn SourcesPage(props: SourcesProps) -> Element {
     let mut list_revision = use_signal(|| 0_u64);
     let mut page_error = use_signal(String::new);
     let mut loading = use_signal(|| true);
-    let mut error = use_signal(|| String::new());
+    let mut error = use_signal(String::new);
     let mut refreshing_ids = use_signal(std::collections::HashSet::<String>::new);
     let mut refresh_failed = use_signal(|| false);
-    let mut refresh_msg = use_signal(|| String::new());
+    let mut refresh_msg = use_signal(String::new);
     let mut modal = use_signal(|| Modal::None);
-    let mut form_error = use_signal(|| String::new());
+    let mut form_error = use_signal(String::new);
     let mut saving = use_signal(|| false);
 
     let mut f_name = use_signal(String::new);

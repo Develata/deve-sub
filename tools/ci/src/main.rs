@@ -24,7 +24,7 @@ fn main() -> Result<()> {
             let packages = inventory::workspace(&metadata(&root)?)?;
             let shards = inventory::validate(&workflow, &packages)?;
             println!(
-                "CI non-browser inventory: {shards} Rust shards, {} packages, HTTP API15, lifecycle3, DNS1; local browser151 required separately",
+                "CI non-browser inventory: {shards} Rust shards, {} packages, HTTP API15, lifecycle5, DNS1; local browser174 required separately",
                 packages.len()
             );
         }

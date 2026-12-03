@@ -23,6 +23,7 @@ thiserror = { workspace = true }
 time = { workspace = true }
 tracing = { workspace = true }
 tokio = { workspace = true }
+tokio-util = { workspace = true }
 futures-util = { workspace = true }
 fancy-regex = { workspace = true }
 async-trait = { workspace = true }

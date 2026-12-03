@@ -146,6 +146,41 @@ fn replaced_filtered_skipped_or_suppressed_rust_command_blocks() {
 }
 
 #[test]
+fn wasm_clippy_cannot_be_omitted_or_weakened() {
+    rejected(|workflow| {
+        workflow["jobs"]["web-wasm"]["steps"]
+            .as_array_mut()
+            .expect("steps")
+            .retain(|step| step["name"] != WEB_CLIPPY_STEP);
+    });
+    for (key, value) in [
+        (
+            "run",
+            json!(WEB_CLIPPY_COMMAND.replace(" --target wasm32-unknown-unknown", "")),
+        ),
+        (
+            "run",
+            json!(WEB_CLIPPY_COMMAND.replace(" -- -D warnings", "")),
+        ),
+        ("if", json!("false")),
+        ("continue-on-error", json!(true)),
+    ] {
+        rejected(|workflow| {
+            let step = workflow["jobs"]["web-wasm"]["steps"]
+                .as_array_mut()
+                .expect("steps")
+                .iter_mut()
+                .find(|step| step["name"] == WEB_CLIPPY_STEP)
+                .expect("WASM Clippy step");
+            step[key] = value;
+        });
+    }
+    rejected(|workflow| {
+        workflow["jobs"]["web-wasm"]["defaults"] = json!({"run": {"working-directory": "tools"}});
+    });
+}
+
+#[test]
 fn every_missing_final_gate_leaf_blocks() {
     for leaf in REQUIRED_JOBS {
         rejected(|workflow| {

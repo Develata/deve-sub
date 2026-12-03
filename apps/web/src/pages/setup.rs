@@ -17,16 +17,17 @@ pub struct SetupProps {
 }
 
 /// Admin setup wizard.
+#[component]
 pub fn SetupPage(props: SetupProps) -> Element {
     let branding = use_context::<Signal<crate::branding::Branding>>();
     let l = *props.lang.read();
     let mut username = use_signal(String::new);
     let mut password = use_signal(String::new);
     let mut confirm = use_signal(String::new);
-    let mut error = use_signal(|| String::new());
+    let mut error = use_signal(String::new);
     let mut loading = use_signal(|| false);
 
-    let mut validate = move || {
+    let validate = move || {
         let pw = password.read();
         let cf = confirm.read();
         if pw.len() < 12 {

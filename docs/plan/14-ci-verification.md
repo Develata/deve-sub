@@ -20,12 +20,12 @@ Docker, soak, HTTP API and process-lifecycle checks remain required. No browser
 installation, preflight or browser invocation runs on GitHub runners.
 
 Execution follows actual fixture dependencies. Functional API has 15 HTTP-only
-cases; lifecycle has three Node/filesystem/socket failure-path cases; DNS has
-one controlled handshake. Those 19 cases stay in CI. Normal's nominal API and
+cases; lifecycle has five Node/filesystem/socket failure-path cases; DNS has
+one controlled handshake. Those 21 cases stay in CI. Normal's nominal API and
 protocol cases request page/browser fixtures and remain local with the other
 browser cases. Playwright's test runner and discovery do not by themselves
-require a browser. The registered primary inventory remains 170 cases: 19 CI
-and 151 local-browser cases (16 legacy, 96 functional viewport cases, 39 normal).
+require a browser. The registered primary inventory has 195 cases: 21 CI
+and 174 local-browser cases (29 legacy, 106 functional viewport cases, 39 normal).
 The separate Compose-browser runtime case retains its existing external/runtime
 prerequisites and is reported separately, not silently removed or promoted.
 
@@ -60,7 +60,7 @@ wait for their exact artifacts; Docker still builds from source. Distribution bu
 and a separate `acceptance-gate` in the release workflow. That full gate checks
 an independently approved digest of a local-browser evidence bundle from the
 same clean commit/source/lock/toolchain and source-bound binary/Web producers.
-It validates actual full151 startup and all 151 exact raw case results, with
+It validates real browser startup and all 174 exact raw case results, with
 no skips/retries. Missing, stale or corrupt evidence fails closed before build.
 A passing CI job is not full acceptance. The external evidence handoff is not
 configured or authorized by this source change; release stays blocked until
@@ -169,7 +169,10 @@ require a browser. Local browser children all receive the same prepared path.
 
 Browser invocations own their ports, temporary databases/keys, identities,
 fixtures, child processes and logs. Setup and teardown use the same run-local
-configuration; partial setup failure stops the children already started.
+configuration. A failed server start reaps its child and removes its temporary
+state before returning the error, while keeping the startup log. The invocation
+still owns any healthy siblings and stops them if its setup fails. Concurrent
+teardowns wait for the same child cleanup.
 Legacy UI workers within one invocation remain serial while they share seeded
 state. The functional matrix uses a separate fully-parallel Playwright config:
 each test owns a server, database, key, session and fixtures. Four workers are
@@ -179,6 +182,8 @@ Every request, startup, test and teardown has a finite deadline. Failure
 artifacts include the stable case ID and isolated server log. Retries are off;
 failures cannot be hidden by automatic reruns. The case-to-feature mapping
 lives in docs/acceptance/functional-matrix.md and binds existing acceptance IDs.
+The 10,000-node table case gives its bulk API seed a request-specific deadline
+inside a named setup step. The page assertions use the normal browser deadlines.
 Failure reports preserve logs and browser diagnostics without uploading DBs,
 master keys or persisted storageState files. Browser traces can contain this
 invocation's disposable synthetic login/session metadata; the fixture database
@@ -218,6 +223,11 @@ The Web job also regenerates the committed Tailwind CSS using the pinned
 a committed build input so native/Docker release builds do not require Node.
 After Rust class names or input.css change, run `npm ci --prefix apps/web` and
 `npm run --prefix apps/web build:css` before building WASM.
+
+The Web job runs strict Clippy for `wasm32-unknown-unknown` with the release
+frontend feature before building the artifact. Inventory requires the
+unconditional command with warnings denied. The native Clippy job covers the
+host workspace.
 
 ## Local-browser evidence and full release boundary
 

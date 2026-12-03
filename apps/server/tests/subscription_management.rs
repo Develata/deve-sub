@@ -39,6 +39,8 @@ use deve_sub_storage_sqlite::{
 
 #[path = "subscription_management/integer_bounds.rs"]
 mod integer_bounds;
+#[path = "subscription_management/pagination.rs"]
+mod pagination;
 #[path = "subscription_management/save_validation.rs"]
 mod save_validation;
 

@@ -29,7 +29,7 @@ pub use delivery::{
 };
 pub use error::SubscriptionAppError;
 pub use generation_validation::SubscriptionValidationDeps;
-pub use list_projection::list_subscriptions_with_short_codes;
+pub use list_projection::{SubscriptionPageWithShortCodes, list_subscriptions_with_short_codes};
 pub use scheduler::GraceTokenCleanupScheduler;
 pub use traffic::{
     ManualCorrectionParams, RecordTrafficParams, apply_manual_correction, get_traffic_summary,

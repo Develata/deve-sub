@@ -23,7 +23,7 @@ use crate::state::NodeState;
 /// Query parameters for `GET /api/v1/nodes` (cursor pagination + filters).
 #[derive(Debug, Clone, serde::Deserialize)]
 pub struct ListNodesQuery {
-    /// Maximum number of nodes to return (1-100, default 20).
+    /// Maximum number of nodes to return (1-10,000, default 20).
     #[serde(default = "default_page_size")]
     pub limit: u32,
     /// Pagination cursor — the ULID of the last node from the previous page.
@@ -152,8 +152,6 @@ async fn list_nodes(
     _admin: AdminUser,
     Query(q): Query<ListNodesQuery>,
 ) -> Result<Json<ListNodesResponse>, (StatusCode, Json<ErrorResponse>)> {
-    let limit = q.limit.clamp(1, 10_000);
-
     let cursor = q
         .cursor
         .as_deref()
@@ -181,10 +179,10 @@ async fn list_nodes(
         include_missing: q.include_missing,
         include_inactive: q.include_inactive,
         cursor,
-        limit,
+        limit: q.limit,
     };
 
-    let entries = source::list_nodes(state.pool_repo.as_ref(), params)
+    let page = source::list_node_page(state.pool_repo.as_ref(), params)
         .await
         .map_err(|e| {
             tracing::warn!(error = %e, "list_nodes failed");
@@ -195,16 +193,9 @@ async fn list_nodes(
             )
         })?;
 
-    let next_cursor = if entries.len() as u32 >= limit {
-        entries.last().map(|e| e.node.id.to_string())
-    } else {
-        None
-    };
-
-    let node_dtos: Vec<NodeDto> = entries.iter().map(node_to_dto).collect();
     Ok(Json(ListNodesResponse {
-        nodes: node_dtos,
-        next_cursor,
+        nodes: page.entries.iter().map(node_to_dto).collect(),
+        next_cursor: page.next_cursor.map(|id| id.to_string()),
     }))
 }
 

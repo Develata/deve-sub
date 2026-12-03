@@ -3,12 +3,11 @@
 //!
 //! The runner is a built-in background job, not a separate service. It is
 //! observable (ProbeRun status + per-node results queryable), cancellable
-//! (cancellation flag, NODE-016), and safely shut down on server stop. See
+//! (cancellation token, NODE-016), and safely shut down on server stop. See
 //! `docs/plan/milestones/M7-probes-and-detection.md` §"Probe runner".
 
 use std::collections::HashSet;
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use deve_sub_domain::{
@@ -17,6 +16,7 @@ use deve_sub_domain::{
 };
 use deve_sub_kernel::{LatencyRecordId, NodeId, ProbeRunId, Timestamp};
 use futures_util::stream::{self, StreamExt};
+use tokio_util::sync::CancellationToken;
 
 /// Default per-probe timeout (5 seconds).
 pub const DEFAULT_PROBE_TIMEOUT: Duration = Duration::from_secs(5);
@@ -59,9 +59,8 @@ pub struct RunnerDeps {
 /// no run is left in `Pending` or `Running` (B-14).
 ///
 /// # Cancellation
-/// If `cancelled` is set to `true`, in-flight probe futures are dropped and
-/// marked skipped, as are pending probes. Neither creates latency history.
-/// The run status becomes `Cancelled`.
+/// Cancellation drops in-flight probes, skips remaining nodes and retains
+/// completed measurements. The run status becomes `Cancelled`.
 ///
 /// # Errors
 /// Returns [`ProbeError::Storage`] if a repository update fails. The `Failed`
@@ -71,7 +70,7 @@ pub async fn execute_probe_run(
     node_ids: Vec<NodeId>,
     probe_type: ProbeType,
     deps: RunnerDeps,
-    cancelled: Arc<std::sync::atomic::AtomicBool>,
+    cancellation: CancellationToken,
     config: RunnerConfig,
 ) -> Result<(), ProbeError> {
     let mut run_results = Vec::new();
@@ -80,7 +79,7 @@ pub async fn execute_probe_run(
         node_ids,
         probe_type,
         deps.clone(),
-        cancelled,
+        cancellation,
         config,
         &mut run_results,
     )
@@ -105,7 +104,7 @@ async fn execute_probe_run_inner(
     node_ids: Vec<NodeId>,
     probe_type: ProbeType,
     deps: RunnerDeps,
-    cancelled: Arc<std::sync::atomic::AtomicBool>,
+    cancellation: CancellationToken,
     config: RunnerConfig,
     run_results: &mut Vec<ProbeRunResult>,
 ) -> Result<(), ProbeError> {
@@ -117,20 +116,16 @@ async fn execute_probe_run_inner(
         return Ok(());
     }
 
-    // WHY: a cancel can arrive between the terminal check above and this
-    // `Running` write. If so, the terminal guard returns `RunAlreadyTerminal`
-    // and we continue — the cancel flag is already set, so all probes skip.
-    // Non-terminal errors propagate so the outer wrapper writes `Failed`.
-    if let Err(e) = deps
+    // A terminal write can win after the read above, even when the worker
+    // never received a cancellation signal. Stop before any probe or history write.
+    match deps
         .run_repo
         .update_status(run_id, ProbeRunStatus::Running, &[], None)
         .await
     {
-        if matches!(e, ProbeError::RunAlreadyTerminal) {
-            tracing::info!(%run_id, "probe run already terminal at Running transition; probes will skip");
-        } else {
-            return Err(e);
-        }
+        Ok(()) => {}
+        Err(ProbeError::RunAlreadyTerminal) => return Ok(()),
+        Err(error) => return Err(error),
     }
 
     // Dedup node IDs while preserving order (B-14).
@@ -154,47 +149,24 @@ async fn execute_probe_run_inner(
     // Probe each node with bounded concurrency. `buffer_unordered` runs at
     // most `concurrency` futures at a time — unlike the previous JoinSet
     // approach which spawned a Tokio task per node (10k tasks for 10k nodes).
-    let results: Vec<LatencyResult> = stream::iter(node_ids.iter().copied())
+    let results: Vec<(NodeId, Option<LatencyResult>)> = stream::iter(node_ids)
         .map(|node_id| {
-            let probe = Arc::clone(&deps.probe);
-            let cancelled = Arc::clone(&cancelled);
+            let probe = deps.probe.as_ref();
+            let cancellation = &cancellation;
             let timeout = config.timeout;
-            let node_by_id = &node_by_id;
+            let node = node_by_id.get(&node_id);
             async move {
-                if cancelled.load(Ordering::Relaxed) {
-                    return LatencyResult {
-                        node_id,
-                        rtt_ms: None,
-                        error_class: ErrorClass::Ok,
-                    };
-                }
-                let node = match node_by_id.get(&node_id) {
-                    Some(n) => n.clone(),
-                    None => {
-                        return LatencyResult {
-                            node_id,
-                            rtt_ms: None,
-                            error_class: ErrorClass::Ok,
-                        };
-                    }
+                let Some(node) = node else {
+                    return (node_id, None);
                 };
-                // WHY: no outer tokio::time::timeout wrapper — each
-                // LatencyProbe implementation applies its own internal
-                // timeout to every I/O step using the same `timeout` budget
-                // (W-Y). The probe is the single deadline authority.
-                // WHY: checking only before admission leaves active I/O running
-                // until its deadline, violating NODE-016's cancellation contract.
-                // The empty Ok result is the existing skipped marker: cancellation
-                // is not a timeout measurement and must not enter latency history.
-                tokio::select! {
+                // Poll cancellation first so queued probes never enter the
+                // adapter after the signal. The adapter still owns its timeout.
+                let result = tokio::select! {
                     biased;
-                    () = wait_for_cancellation(&cancelled) => LatencyResult {
-                        node_id,
-                        rtt_ms: None,
-                        error_class: ErrorClass::Ok,
-                    },
-                    result = probe.probe(&node, timeout) => result,
-                }
+                    () = cancellation.cancelled() => None,
+                    result = async { probe.probe(node, timeout).await } => Some(result),
+                };
+                (node_id, result)
             }
         })
         .buffer_unordered(config.concurrency)
@@ -204,26 +176,25 @@ async fn execute_probe_run_inner(
     // Process results into run results + latency records.
     run_results.reserve(results.len());
     let mut latency_records: Vec<LatencyRecord> = Vec::with_capacity(results.len());
-    for r in results {
-        let skipped = !node_by_id.contains_key(&r.node_id)
-            || (cancelled.load(Ordering::Relaxed)
-                && r.rtt_ms.is_none()
-                && r.error_class == ErrorClass::Ok);
+    for (node_id, result) in results {
+        let skipped = result.is_none();
+        let (rtt_ms, error_class) =
+            result.map_or((None, ErrorClass::Ok), |r| (r.rtt_ms, r.error_class));
         if !skipped {
             latency_records.push(LatencyRecord {
                 id: LatencyRecordId::new(),
                 run_id,
-                node_id: r.node_id,
+                node_id,
                 probe_type,
-                rtt_ms: r.rtt_ms,
-                error_class: r.error_class,
+                rtt_ms,
+                error_class,
                 measured_at: Timestamp::now(),
             });
         }
         run_results.push(ProbeRunResult {
-            node_id: r.node_id,
-            rtt_ms: r.rtt_ms,
-            error_class: r.error_class,
+            node_id,
+            rtt_ms,
+            error_class,
             skipped,
         });
     }
@@ -233,23 +204,13 @@ async fn execute_probe_run_inner(
     deps.latency_repo.batch_create(&latency_records).await?;
 
     // Determine final status.
-    let is_cancelled = cancelled.load(Ordering::Relaxed);
-    let final_status = if is_cancelled {
+    let final_status = if cancellation.is_cancelled() {
         ProbeRunStatus::Cancelled
     } else {
         ProbeRunStatus::Completed
     };
 
     persist_outcome(deps.run_repo.as_ref(), run_id, final_status, run_results).await
-}
-
-async fn wait_for_cancellation(cancelled: &std::sync::atomic::AtomicBool) {
-    // WHY: API cancellation and server shutdown already share atomic flags.
-    // Observe the existing signal while adapters await I/O without changing
-    // those registration interfaces or adding another adapter timeout.
-    while !cancelled.load(Ordering::Relaxed) {
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
 }
 
 async fn persist_outcome(

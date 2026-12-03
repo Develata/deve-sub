@@ -16,7 +16,7 @@ pub mod traffic;
 pub use entity::{ShortCode, Subscription, SubscriptionToken, TempLink};
 pub use error::SubscriptionError;
 pub use ports::{
-    ShortCodeRepository, SubscriptionRepository, SubscriptionTokenRepository, TempLinkRepository,
-    TrafficDailySnapshotRepository, TrafficRepository,
+    ShortCodeRepository, SubscriptionPage, SubscriptionRepository, SubscriptionTokenRepository,
+    TempLinkRepository, TrafficDailySnapshotRepository, TrafficRepository,
 };
 pub use traffic::{TrafficDailySnapshot, TrafficRecord, TrafficSourceKind, TrafficSummary};

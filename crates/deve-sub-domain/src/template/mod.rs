@@ -23,7 +23,7 @@ pub use generation::{
     CompatibilityReport, ExcludedNode, GenerationError, GenerationMode, GenerationRequest,
     GenerationResult, IncompatibleGroup,
 };
-pub use ports::{TemplateRepository, TemplateVersionRepository};
+pub use ports::{TemplatePage, TemplateRepository, TemplateVersionRepository};
 pub use selection::{GroupResolution, MissingNodeRef, MissingReason, TemplateResolution};
 pub use spec::{
     API_VERSION, FilterField, GroupMember, GroupType, KIND, MAX_ALIAS_DEPTH, MAX_SPEC_BYTES,

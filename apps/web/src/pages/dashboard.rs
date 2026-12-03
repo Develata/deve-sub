@@ -11,6 +11,7 @@ pub struct DashboardProps {
     lang: Signal<Language>,
 }
 
+#[component]
 pub fn DashboardPage(props: DashboardProps) -> Element {
     let l = *props.lang.read();
     let mut traffic = use_signal(|| None::<Result<DashboardTrafficResponse, String>>);

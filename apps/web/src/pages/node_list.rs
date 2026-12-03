@@ -23,6 +23,7 @@ pub struct NodeListProps {
 }
 
 /// Render the bounded node table and dispatch node editing intent.
+#[component]
 pub fn NodeList(mut props: NodeListProps) -> Element {
     let l = *props.lang.read();
     rsx! {

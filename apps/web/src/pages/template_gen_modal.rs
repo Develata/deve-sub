@@ -22,6 +22,7 @@ pub struct TemplateGenModalProps {
     on_run: EventHandler<()>,
 }
 
+#[component]
 pub fn TemplateGenModal(mut props: TemplateGenModalProps) -> Element {
     let l = *props.lang.read();
     let show = matches!(*props.modal.read(), Modal::Generate(_) | Modal::Preview(_));

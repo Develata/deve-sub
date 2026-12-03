@@ -87,6 +87,41 @@ select, textarea { background-color: var(--color-surface); color: var(--color-fo
   scroll-behavior: auto !important;
 }
 
+/* The scroll lock follows the authenticated drawer's DOM lifetime. */
+html:has(.app-navigation-drawer) {
+  @variant max-md {
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
+}
+
+.app-navigation-drawer {
+  @variant max-md {
+    position: fixed;
+    inset: 0 auto auto 0;
+    z-index: 40;
+    height: 100dvh;
+  }
+}
+
+.app-navigation-drawer nav {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.app-navigation-drawer footer {
+  padding-bottom: calc(1rem + env(safe-area-inset-bottom, 0px));
+}
+
+.app-navigation-drawer footer button { min-height: 44px; }
+
+.app-navigation button:focus-visible,
+#app-menu-toggle:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
 /* Node organization keeps a single readable data surface and bounded dialogs. */
 .node-control {
   @apply rounded-md border border-line bg-surface px-3 text-sm text-foreground disabled:opacity-50   ;

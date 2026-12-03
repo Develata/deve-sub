@@ -20,6 +20,7 @@ pub struct TemplatesProps {
     lang: Signal<Language>,
 }
 
+#[component]
 pub fn TemplatesPage(props: TemplatesProps) -> Element {
     let l = *props.lang.read();
     let mut templates = use_signal(Vec::<TemplateDto>::new);
@@ -28,9 +29,9 @@ pub fn TemplatesPage(props: TemplatesProps) -> Element {
     let mut list_revision = use_signal(|| 0_u64);
     let mut page_error = use_signal(String::new);
     let mut loading = use_signal(|| true);
-    let mut error = use_signal(|| String::new());
+    let mut error = use_signal(String::new);
     let mut modal = use_signal(|| Modal::None);
-    let mut form_error = use_signal(|| String::new());
+    let mut form_error = use_signal(String::new);
     let mut saving = use_signal(|| false);
     let mut edit_revision = use_signal(|| 0_u64);
     let mut edit_ready = use_signal(|| false);
@@ -42,13 +43,13 @@ pub fn TemplatesPage(props: TemplatesProps) -> Element {
     let mut next_version = use_signal(|| None::<u64>);
     let mut versions = use_signal(Vec::<TemplateVersionDto>::new);
     let ver_loading = use_signal(|| false);
-    let ver_error = use_signal(|| String::new());
+    let ver_error = use_signal(String::new);
 
     let mut gen_profile = use_signal(|| "mihomo".to_string());
     let mut gen_mode = use_signal(|| "lenient".to_string());
     let mut gen_result = use_signal(|| Option::<GenerationResultDto>::None);
     let mut gen_loading = use_signal(|| false);
-    let mut gen_error = use_signal(|| String::new());
+    let mut gen_error = use_signal(String::new);
     let mut is_generate = use_signal(|| true);
 
     let mut fetch_templates = move || {
@@ -153,11 +154,10 @@ pub fn TemplatesPage(props: TemplatesProps) -> Element {
         if *ver_loading.read() {
             return;
         }
-        if let Modal::Versions(t) = modal.read().clone() {
-            if let Some(before) = *next_version.read() {
+        if let Modal::Versions(t) = modal.read().clone()
+            && let Some(before) = *next_version.read() {
                 history.load(t.id, Some(before));
             }
-        }
     };
 
     let open_rollback = move |v: TemplateVersionDto| {

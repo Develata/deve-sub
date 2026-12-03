@@ -11,11 +11,15 @@ These tools are repository tooling, not production CLI APIs.
 ci-non-browser workflow against Cargo workspace metadata. Every package and
 required non-browser job occurs once, with exact commands, bounded deadlines,
 no error suppression and the existing cancellation/multiarch policy. Pure HTTP
-functional API15 and Node lifecycle3 retain their configs; Linux installer stays
+functional API15 and Node lifecycle5 retain their configs; Linux installer stays
 required. Actual browser suites are owned by the local-browser runner, not
 omitted registered cases. Profile identity is part of every aggregate result.
 The separate CI check is ci-non-browser-gate; it never reports full acceptance.
 An old required acceptance-gate is not renamed or weakened by this change.
+
+Inventory requires the Web job's exact locked Clippy command for
+`wasm32-unknown-unknown`, with the frontend feature and warnings denied.
+The step must run without conditions or error suppression.
 
 Docker runtime verification is also part of the static inventory: the regular
 Docker job and exactly two native multiarch lanes must build the original
@@ -117,7 +121,7 @@ and [Playwright test-level sharding](https://playwright.dev/docs/test-sharding).
 ## Local browser bundle
 
 The local-browser catalogue references the unchanged 39 normal cases and lists
-exact legacy/functional viewport case identities. All151 primary browser cases
+exact legacy/functional viewport case identities. All 174 primary browser cases
 must appear exactly once in raw Playwright results and pass without retries,
 skips or global errors. Source identity before/after execution, source-bound
 producer manifests and their independent expected hashes, exact executable

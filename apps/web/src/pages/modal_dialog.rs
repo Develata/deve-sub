@@ -39,11 +39,11 @@ pub fn ModalDialog(
             tabindex: "-1",
             aria_busy: busy,
             onmounted: move |event| {
-                if let Some(element) = event.data().downcast::<web_sys::Element>() {
-                    if let Ok(dialog) = element.clone().dyn_into::<web_sys::HtmlDialogElement>() {
-                        let _ = dialog.show_modal();
-                        *mounted_dialog.borrow_mut() = Some(dialog);
-                    }
+                if let Some(element) = event.data().downcast::<web_sys::Element>()
+                    && let Ok(dialog) = element.clone().dyn_into::<web_sys::HtmlDialogElement>()
+                {
+                    let _ = dialog.show_modal();
+                    *mounted_dialog.borrow_mut() = Some(dialog);
                 }
             },
             onkeydown: move |event| {

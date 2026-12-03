@@ -7,6 +7,14 @@ use deve_sub_kernel::{TemplateId, TemplateVersionId};
 use super::error::TemplateError;
 use super::{SubscriptionTemplate, TemplateVersion};
 
+/// A page of templates in ascending ID order.
+pub struct TemplatePage {
+    /// Templates returned for the requested page.
+    pub templates: Vec<SubscriptionTemplate>,
+    /// The last returned ID if another template exists.
+    pub next_cursor: Option<TemplateId>,
+}
+
 /// Storage boundary for template aggregates.
 #[async_trait]
 pub trait TemplateRepository: Send + Sync {
@@ -54,7 +62,7 @@ pub trait TemplateRepository: Send + Sync {
         &self,
         cursor: Option<TemplateId>,
         limit: u32,
-    ) -> Result<Vec<SubscriptionTemplate>, TemplateError>;
+    ) -> Result<TemplatePage, TemplateError>;
 
     /// Update a template's metadata (name, description, active version,
     /// `updated_at`). Returns [`TemplateError::TemplateNotFound`] if the

@@ -23,6 +23,7 @@ pub struct ChainModalProps {
     on_success: EventHandler<()>,
 }
 
+#[component]
 pub fn ChainModal(props: ChainModalProps) -> Element {
     let l = *props.lang.read();
     let mut all_nodes = use_signal(Vec::<NodeDto>::new);
@@ -121,7 +122,6 @@ pub fn ChainModal(props: ChainModalProps) -> Element {
                                             .find(|n| &n.id == cid)
                                             .map(|n| n.display_name.clone())
                                             .unwrap_or_else(|| cid.clone());
-                                        let rm_id = cid.clone();
                                         rsx! {
                                             li {
                                                 class: "flex items-center justify-between rounded-md border border-line-soft px-3 py-1.5 text-sm",

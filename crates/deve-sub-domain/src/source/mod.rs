@@ -18,9 +18,9 @@ pub use entity::{Source, SourceConfigUpdate, SourceFilterRules, SourceType};
 pub use error::SourceError;
 pub use import::{ImportOutcome, ImportResult};
 pub use ports::{
-    NodeFilter, NodePoolEntry, NodePoolRepository, PoolMetaRepository, ReconcileEntry,
-    ReconcileInput, ReconcileResult, SourceRefreshJobRepository, SourceRepository,
-    SourceSnapshotRepository,
+    NodeFilter, NodePoolEntry, NodePoolPage, NodePoolRepository, PoolMetaRepository,
+    ReconcileEntry, ReconcileInput, ReconcileResult, SourcePage, SourceRefreshJobRepository,
+    SourceRepository, SourceSnapshotRepository,
 };
 pub use refresh_job::{RefreshPhase, SourceRefreshJob, SourceRefreshJobStatus};
 pub use snapshot::SourceSnapshot;

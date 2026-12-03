@@ -224,9 +224,7 @@ pub async fn serve(args: ServeArgs) -> Result<()> {
     let db_health: Arc<dyn DbHealthPort> =
         Arc::new(deve_sub_storage_sqlite::SqliteHealthCheck::new(db.clone()));
 
-    let cancelled_flags: Arc<
-        Mutex<HashMap<deve_sub_kernel::ProbeRunId, Arc<std::sync::atomic::AtomicBool>>>,
-    > = Arc::new(Mutex::new(HashMap::new()));
+    let cancelled_flags = deve_sub_application::CancellationFlags::default();
     let refresh_cancel_flags: Arc<
         Mutex<HashMap<deve_sub_kernel::SourceRefreshJobId, Arc<std::sync::atomic::AtomicBool>>>,
     > = Arc::new(Mutex::new(HashMap::new()));
@@ -368,23 +366,23 @@ pub async fn serve(args: ServeArgs) -> Result<()> {
     signal_handle.abort();
     let _ = signal_handle.await;
 
-    for flags in [
-        cancelled_flags
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .values()
-            .cloned()
-            .collect::<Vec<_>>(),
-        refresh_cancel_flags
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .values()
-            .cloned()
-            .collect::<Vec<_>>(),
-    ] {
-        for flag in flags {
-            flag.store(true, std::sync::atomic::Ordering::Relaxed);
-        }
+    let probe_tokens = cancelled_flags
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .values()
+        .cloned()
+        .collect::<Vec<_>>();
+    for token in probe_tokens {
+        token.cancel();
+    }
+    let refresh_flags = refresh_cancel_flags
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .values()
+        .cloned()
+        .collect::<Vec<_>>();
+    for flag in refresh_flags {
+        flag.store(true, std::sync::atomic::Ordering::Relaxed);
     }
     stop_scheduler(scheduler_handle, "refresh-scheduler").await;
     stop_scheduler(grace_handle, "grace-token-scheduler").await;

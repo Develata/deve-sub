@@ -166,7 +166,7 @@ async fn list_subscriptions(
             )
         })?;
 
-    let subs = subscription::list_subscriptions_with_short_codes(
+    let page = subscription::list_subscriptions_with_short_codes(
         state.subscription_repo.as_ref(),
         state.short_code_repo.as_ref(),
         admin.user.id,
@@ -176,19 +176,13 @@ async fn list_subscriptions(
     .await
     .map_err(|e| map_subscription_app_error(e, "list_subscriptions"))?;
 
-    let next_cursor = if subs.len() as u32 >= limit {
-        subs.last().map(|s| s.subscription.id.to_string())
-    } else {
-        None
-    };
-
-    let dtos = subs
-        .into_iter()
-        .map(|s| subscription_to_dto(&s.subscription, s.short_code))
-        .collect();
     Ok(Json(ListSubscriptionsResponse {
-        subscriptions: dtos,
-        next_cursor,
+        subscriptions: page
+            .subscriptions
+            .into_iter()
+            .map(|item| subscription_to_dto(&item.subscription, item.short_code))
+            .collect(),
+        next_cursor: page.next_cursor.map(|id| id.to_string()),
     }))
 }
 

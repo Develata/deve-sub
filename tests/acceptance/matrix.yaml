@@ -2522,7 +2522,7 @@ cases:
     dimensions: [desktop, mobile, pagination]
     preconditions: ["隔离数据库、管理员、合成节点与模板"]
     steps: ["Web表单使用默认选择创建订阅", "获取生成链接", "加载第51条订阅", "按页加载100或101个模板选项"]
-    assertions: ["创建成功且返回内容可获取", "订阅游标只计算当前账号的记录，满末页结束分页", "新建表单在模板完整加载后才可提交，失败重试保留草稿，关闭隔离迟到结果", "额度仅空白表示不限，正整数不超过i64最大值，非法输入不丢失草稿或改写旧值"]
+    assertions: ["创建成功且返回内容可获取", "订阅游标只计算当前账号的记录，满末页结束分页", "旧分页响应不能影响刷新后的列表或后续请求，列表读取失败可重试且无需重复保存", "新建表单在模板完整加载后才可提交，失败重试保留草稿，关闭隔离迟到结果", "额度仅空白表示不限，正整数不超过i64最大值，非法输入不丢失草稿或改写旧值"]
     fixtures: ["tests/e2e/functional/fixture.ts"]
     evidence:
       tests:
@@ -2536,5 +2536,7 @@ cases:
         - "tests/e2e/functional/subscription-template-catalog.ui.spec.ts::FUNC-SUB-TEMPLATE-EMPTY"
         - "tests/e2e/functional/subscription-template-catalog.ui.spec.ts::FUNC-SUB-TEMPLATE-RETRY"
         - "tests/e2e/functional/subscription-template-catalog.ui.spec.ts::FUNC-SUB-TEMPLATE-REOPEN"
+        - "tests/e2e/functional/subscription-list-lifecycle.ui.spec.ts::FUNC-SUB-LIST-STALE"
+        - "tests/e2e/functional/subscription-list-lifecycle.ui.spec.ts::FUNC-SUB-LIST-RETRY"
         - "tests/e2e/functional/lifecycle.ui.spec.ts::FUNC-PAGINATION"
       status: pass

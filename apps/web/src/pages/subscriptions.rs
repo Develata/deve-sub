@@ -6,13 +6,13 @@
 use dioxus::prelude::*;
 
 use crate::i18n::{Language, t};
+use crate::pages::subscription_list::{self, ListStatus, use_subscription_list};
 use crate::pages::subscription_modals::SubscriptionModals;
 use crate::pages::subscription_row::SubscriptionRow;
 use crate::pages::subscription_types::{
     CreateSubscriptionRequest, CreateTempLinkRequest, CreateTempLinkResponse,
-    GetSubscriptionResponse, ListSubscriptionsResponse, Modal, RotateTokenRequest,
-    ShortCodeResponse, SubscriptionDto, SubscriptionResponse, TokenRotationResponse,
-    UpdateSubscriptionRequest,
+    GetSubscriptionResponse, Modal, RotateTokenRequest, ShortCodeResponse, SubscriptionDto,
+    SubscriptionResponse, TokenRotationResponse, UpdateSubscriptionRequest,
 };
 use crate::pages::util::copy_to_clipboard;
 
@@ -23,13 +23,7 @@ pub struct SubscriptionsProps {
 
 pub fn SubscriptionsPage(props: SubscriptionsProps) -> Element {
     let l = *props.lang.read();
-    let mut subs = use_signal(Vec::<SubscriptionDto>::new);
-    let mut next_cursor = use_signal(|| None::<String>);
-    let mut page_busy = use_signal(|| false);
-    let mut list_revision = use_signal(|| 0_u64);
-    let mut page_error = use_signal(String::new);
-    let mut loading = use_signal(|| true);
-    let mut error = use_signal(|| String::new());
+    let list = use_subscription_list();
     let mut copied_id = use_signal(|| String::new());
     let mut action_error = use_signal(String::new);
     let mut modal = use_signal(|| Modal::None);
@@ -47,58 +41,7 @@ pub fn SubscriptionsPage(props: SubscriptionsProps) -> Element {
     let mut f_node_sel = use_signal(|| serde_json::json!({"mode": "dynamic"}));
     let mut f_temp_expiry = use_signal(String::new);
 
-    let mut fetch_subs = move || {
-        *list_revision.write() += 1;
-        let revision = *list_revision.read();
-        spawn(async move {
-            loading.set(true);
-            let result = crate::api::get::<ListSubscriptionsResponse>("/subscriptions").await;
-            if revision != *list_revision.read() {
-                return;
-            }
-            match result {
-                Ok(resp) => {
-                    next_cursor.set(resp.next_cursor);
-                    subs.set(resp.subscriptions);
-                    error.set(String::new());
-                }
-                Err(e) => error.set(e.message),
-            }
-            loading.set(false);
-        });
-    };
-
-    let load_more = move |_| {
-        if *page_busy.read() || *loading.read() {
-            return;
-        }
-        let Some(cursor) = next_cursor.read().clone() else {
-            return;
-        };
-        let revision = *list_revision.read();
-        page_busy.set(true);
-        page_error.set(String::new());
-        spawn(async move {
-            match crate::api::get::<ListSubscriptionsResponse>(&format!(
-                "/subscriptions?cursor={cursor}"
-            ))
-            .await
-            {
-                Ok(resp) if revision == *list_revision.read() => {
-                    next_cursor.set(resp.next_cursor);
-                    subs.write().extend(resp.subscriptions);
-                }
-                Ok(_) => {}
-                Err(e) if revision == *list_revision.read() => page_error.set(e.message),
-                Err(_) => {}
-            }
-            page_busy.set(false);
-        });
-    };
-
-    use_future(move || async move {
-        fetch_subs();
-    });
+    let fetch_subs = move || subscription_list::refresh(list);
 
     let mut copy_link = move |id: String| {
         action_error.set(String::new());
@@ -390,6 +333,7 @@ pub fn SubscriptionsPage(props: SubscriptionsProps) -> Element {
         }
     };
 
+    let list_state = list.read();
     rsx! {
         div { class: "space-y-4",
             div { class: "flex items-center justify-between",
@@ -408,13 +352,24 @@ pub fn SubscriptionsPage(props: SubscriptionsProps) -> Element {
                 div { class: "ui-success text-sm", role: "status", "{info_msg}" }
             }
 
-            if *loading.read() {
-                div { class: "flex items-center justify-center py-12",
+            if matches!(list_state.status(), ListStatus::Loading) {
+                div { class: "flex items-center justify-center py-12", role: "status", aria_label: t(l, "common.loading"),
                     div { class: "h-6 w-6 animate-spin rounded-full border-2 border-stone-300 border-t-amber-600 dark:border-stone-700 dark:border-t-amber-500" }
                 }
-            } else if !error.read().is_empty() {
-                div { class: "rounded-md bg-red-50 p-4 text-sm text-red-600 dark:bg-red-900/20 dark:text-red-400", "{error}" }
-            } else if subs.read().is_empty() {
+            } else if let ListStatus::RefreshFailed(message) = list_state.status() {
+                div { class: "space-y-2",
+                    p { class: "ui-error text-sm", role: "alert", "{message}" }
+                    button {
+                        r#type: "button", class: "ui-button",
+                        onclick: move |_| {
+                            if matches!(list.peek().status(), ListStatus::RefreshFailed(_)) {
+                                subscription_list::refresh(list);
+                            }
+                        },
+                        {t(l, "subs.retry_list")}
+                    }
+                }
+            } else if list_state.subscriptions().is_empty() {
                 div { class: "rounded-md border border-stone-200 p-8 text-center dark:border-stone-800",
                     p { class: "text-sm text-stone-500 dark:text-stone-400", {t(l, "subs.empty")} }
                 }
@@ -432,7 +387,7 @@ pub fn SubscriptionsPage(props: SubscriptionsProps) -> Element {
                             }
                         }
                         tbody { role: "rowgroup",
-                            for sub in subs.read().iter() {
+                            for sub in list_state.subscriptions() {
                                 SubscriptionRow { key: "{sub.id}", lang: l, sub: sub.clone(), copied: *copied_id.read() == sub.id,
                                     on_copy: move |id| copy_link(id), on_edit: move |sub| open_edit(sub),
                                     on_rotate: move |sub| do_rotate(sub), on_regenerate: move |sub| open_regenerate(sub),
@@ -442,8 +397,17 @@ pub fn SubscriptionsPage(props: SubscriptionsProps) -> Element {
                     }
                 }
             }
-            if !page_error.read().is_empty() { p { role: "alert", class: "text-sm text-red-600", "{page_error}" } }
-            if next_cursor.read().is_some() { button { class: "node-control", disabled: *page_busy.read() || *loading.read(), onclick: load_more, {t(l, "nodes.load_more")} } }
+            if let ListStatus::MoreFailed(message) = list_state.status() {
+                p { role: "alert", class: "ui-error text-sm", "{message}" }
+            }
+            if list_state.has_next_page() {
+                button {
+                    r#type: "button", class: "node-control",
+                    disabled: matches!(list_state.status(), ListStatus::LoadingMore),
+                    onclick: move |_| subscription_list::load_more(list),
+                    {t(l, "nodes.load_more")}
+                }
+            }
         }
 
         SubscriptionModals {

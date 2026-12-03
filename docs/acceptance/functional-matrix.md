@@ -104,6 +104,8 @@ Web 证据，不改变 TRAFFIC-002 的历史查询语义或 OUT-016 的订阅管
 | `tests/e2e/functional/subscription-template-catalog.ui.spec.ts::FUNC-SUB-TEMPLATE-EMPTY` | OUT-016 | 打开新建订阅时模板目录为空 | 提示先创建模板，保存不可用 |
 | `tests/e2e/functional/subscription-template-catalog.ui.spec.ts::FUNC-SUB-TEMPLATE-RETRY` | OUT-016 | 首批模板成功，下一批延迟后返回 503，原地重试 | 完整目录就绪后才可提交，重试保留草稿，默认模板可实际保存 |
 | `tests/e2e/functional/subscription-template-catalog.ui.spec.ts::FUNC-SUB-TEMPLATE-REOPEN` | OUT-016 | 首次加载中按 Escape，再打开新建订阅，最后返回旧响应 | 关闭恢复入口焦点，旧响应不改变新表单的选项和选中值 |
+| `tests/e2e/functional/subscription-list-lifecycle.ui.spec.ts::FUNC-SUB-LIST-STALE` | OUT-016 | 旧分页请求挂起时保存编辑，分页到新列表后收到旧响应，新页返回 503 | 新列表可立即分页；旧响应无法追加记录或结束新请求；后续页失败保留记录并用原游标重试 |
+| `tests/e2e/functional/subscription-list-lifecycle.ui.spec.ts::FUNC-SUB-LIST-RETRY` | OUT-016 | 编辑已保存，首屏重读返回 503，用键盘重试 | 原地恢复列表并显示已保存的内容，编辑只提交一次 |
 | `tests/e2e/functional/node-table.ui.spec.ts::FUNC-NODE-TABLE` | UI-008/009/010 | 真实导入 10,000 节点，首尾虚拟行、窄屏键盘滚动、行内操作与筛选 | 六列语义完整，含表头总数为 10,001、首末位置为 2/10,001；渲染不超过 24 行、元素少于 500；筛选后总数/位置更新，操作可达，页面无横向溢出 |
 | `tests/e2e/functional/node-projection.ui.spec.ts::FUNC-NODE-PROJECTION-SOURCE` | NODE-004/005 | 列表换源和缩短、刷新 503 后沿非空 cursor 续页 | 已加载行和选择保留，失败不丢 cursor；索引位置变化后批量请求仍只包含当前匹配 ID |
 | `tests/e2e/functional/node-projection.ui.spec.ts::FUNC-NODE-PROJECTION-CONTENT` | NODE-005 | 相同索引、相同分类统计，行内容变化且目录响应延迟 | 名称、状态、地区和标签即时更新；分类身份和目录更新独立，计数一致 |

@@ -191,6 +191,8 @@ pub fn t(lang: Language, key: &str) -> &str {
         (Language::En, "subs.name") => "Name",
         (Language::Zh, "subs.empty") => "暂无订阅",
         (Language::En, "subs.empty") => "No subscriptions yet",
+        (Language::Zh, "subs.retry_list") => "重试",
+        (Language::En, "subs.retry_list") => "Retry",
         (Language::Zh, "subs.more_actions") => "更多操作",
         (Language::En, "subs.more_actions") => "More actions",
         (Language::Zh, "subs.copied") => "已复制",

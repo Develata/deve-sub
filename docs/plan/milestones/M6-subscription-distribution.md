@@ -442,6 +442,11 @@ node selection is dynamic; created links must return subscription content.
 Records beyond the first list page and all template choices remain reachable.
 This management proof is distinct from OUT-008 conditional ETag delivery.
 
+After a successful mutation that changes the list, the Web page refreshes from
+the first page. Only the active list request may update rows and pagination.
+A first-page read failure offers a retry that reloads the list. A later-page
+failure keeps the displayed rows and retries with the same cursor.
+
 The create form requests template pages when it opens and publishes choices
 after every page has loaded under one deadline. The first available template
 becomes the default. Loading, an empty catalog, and a failed read have distinct

@@ -143,7 +143,15 @@ pub mod auth {
     }
 
     pub async fn logout() -> Result<(), ApiError> {
-        send::<(), _>("POST", "/auth/logout", None::<&Value>).await
+        let init = RequestInit::new();
+        init.set_method("POST");
+        init.set_credentials(web_sys::RequestCredentials::SameOrigin);
+        let response = js_fetch(&format!("{API_BASE}/auth/logout"), &init).await?;
+        if !response.ok() {
+            return Err(parse_error(response.status(), &response).await);
+        }
+        // The server confirms logout by status and returns an empty JSON object.
+        Ok(())
     }
 
     pub async fn me() -> Result<CurrentUserResponse, ApiError> {

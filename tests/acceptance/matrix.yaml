@@ -2543,6 +2543,7 @@ cases:
     evidence:
       tests:
         - "apps/cli/tests/backup_restore/generation_cache.rs::cache_restore_legacy_archive_backfills_staging_and_tamper_never_swaps_target"
+        - "apps/cli/tests/backup_restore/generation_cache.rs::backup_and_restore_reject_dangling_node_recovery_events"
         - "crates/deve-sub-storage-sqlite/tests/generation_cache_encryption.rs::wrong_key_cannot_read_write_or_demote_last_good_output"
         - "crates/deve-sub-storage-sqlite/tests/generation_cache_encryption.rs::tampered_and_relocated_envelopes_never_become_plaintext_or_active"
         - "apps/cli/tests/restore_staging.rs::backup003_restore_ignores_previous_staging_wal"

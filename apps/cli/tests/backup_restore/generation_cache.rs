@@ -263,6 +263,100 @@ async fn cache_migrate_archive_restore_keeps_key_and_last_good_output() {
     );
 }
 
+fn write_test_archive(
+    archive: &std::path::Path,
+    snapshot: &std::path::Path,
+    manifest: &serde_json::Value,
+) {
+    let mut builder = tar::Builder::new(std::fs::File::create(archive).expect("archive"));
+    builder
+        .append_path_with_name(snapshot, "database.sqlite")
+        .expect("snapshot entry");
+    let content = serde_json::to_vec(manifest).expect("manifest");
+    let mut header = tar::Header::new_gnu();
+    header.set_path("manifest.json").expect("manifest path");
+    header.set_size(content.len() as u64);
+    header.set_mode(0o600);
+    header.set_cksum();
+    builder
+        .append(&header, content.as_slice())
+        .expect("manifest entry");
+    builder.finish().expect("finish archive");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn backup_and_restore_reject_dangling_node_recovery_events() {
+    let directory = tempfile::tempdir().expect("tempdir");
+    let snapshot = directory.path().join("orphan.sqlite");
+    setup_db(&snapshot).await;
+    let options = sqlx::sqlite::SqliteConnectOptions::new()
+        .filename(&snapshot)
+        .foreign_keys(false);
+    let pool = sqlx::sqlite::SqlitePoolOptions::new()
+        .connect_with(options)
+        .await
+        .expect("fixture pool");
+    sqlx::query(
+        "INSERT INTO node_security_recovery_events VALUES \
+         ('missing-plan', 'missing-node', 'quarantined', 'evidence', 0, 'before', 1, 'after')",
+    )
+    .execute(&pool)
+    .await
+    .expect("fixture orphan");
+    let integrity: String = sqlx::query_scalar("PRAGMA integrity_check")
+        .fetch_one(&pool)
+        .await
+        .expect("physical integrity");
+    assert_eq!(integrity, "ok");
+    pool.close().await;
+
+    let archive = directory.path().join("backup.tar");
+    let run = |args: &[&str]| {
+        Command::new(BIN)
+            .args(args)
+            .current_dir(directory.path())
+            .env_remove("DEVE_SUB_KEY_PATH")
+            .env_remove("DEVE_SUB_CONFIG")
+            .env_remove("DEVE_SUB_DB_PATH")
+            .output()
+            .expect("CLI")
+    };
+    let backup = run(&[
+        "backup",
+        "--db-path",
+        path(&snapshot),
+        "--output",
+        path(&archive),
+    ]);
+    assert!(!backup.status.success());
+    assert!(String::from_utf8_lossy(&backup.stderr).contains("foreign-key check failed"));
+    assert!(!archive.exists());
+
+    write_test_archive(
+        &archive,
+        &snapshot,
+        &serde_json::json!({
+            "version": 1,
+            "schema_version": deve_sub_storage_sqlite::embedded_schema_version(),
+            "created_at": "2026-01-01T00:00:00Z",
+            "row_counts": {"node_security_recovery_events": 1}
+        }),
+    );
+    let target = directory.path().join("target.db");
+    setup_db(&target).await;
+    let before = std::fs::read(&target).expect("existing target");
+    let restore = run(&[
+        "restore",
+        "--input",
+        path(&archive),
+        "--db-path",
+        path(&target),
+    ]);
+    assert!(!restore.status.success());
+    assert!(String::from_utf8_lossy(&restore.stderr).contains("foreign-key check failed"));
+    assert_eq!(std::fs::read(&target).expect("existing target"), before);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn cache_restore_legacy_archive_backfills_staging_and_tamper_never_swaps_target() {
     let f = CacheFixture::legacy().await;
@@ -281,21 +375,7 @@ async fn cache_restore_legacy_archive_backfills_staging_and_tamper_never_swaps_t
         "row_counts": {"users": 1, "templates": 1, "generation_cache": 1},
         "master_key_fingerprint": MasterKey::load(&f.key_path).expect("key").fingerprint().expect("fp"),
     });
-    let mut builder = tar::Builder::new(std::fs::File::create(&archive).expect("archive"));
-    builder
-        .append_path_with_name(&snapshot, "database.sqlite")
-        .expect("snapshot entry");
-    let content = serde_json::to_vec(&manifest).expect("manifest");
-    let mut header = tar::Header::new_gnu();
-    header.set_path("manifest.json").expect("manifest path");
-    header.set_size(content.len() as u64);
-    header.set_mode(0o600);
-    header.set_cksum();
-    builder
-        .append(&header, content.as_slice())
-        .expect("manifest entry");
-    builder.finish().expect("finish archive");
-    drop(builder);
+    write_test_archive(&archive, &snapshot, &manifest);
     let old_bytes = std::fs::read(&archive).expect("historical archive");
     assert!(
         old_bytes
@@ -336,17 +416,36 @@ async fn cache_restore_legacy_archive_backfills_staging_and_tamper_never_swaps_t
         .execute(&pool)
         .await
         .expect("tamper");
+    let corrupt_snapshot = f.directory.path().join("tampered.sqlite");
+    sqlx::query("VACUUM INTO ?")
+        .bind(path(&corrupt_snapshot))
+        .execute(&pool)
+        .await
+        .expect("tampered snapshot");
     pool.close().await;
-    let corrupt = f.directory.path().join("tampered.tar");
-    succeeded(&f.command(&[
+    let result = f.command(&[
         "backup",
         "--db-path",
         path(&restored),
         "--output",
-        path(&corrupt),
+        path(&archive),
         "--key-path",
         path(&f.key_path),
-    ]));
+    ]);
+    assert!(
+        !result.status.success(),
+        "backup accepted unauthenticated cache data"
+    );
+    assert!(String::from_utf8_lossy(&result.stderr).contains("authentication failed"));
+    assert_eq!(
+        std::fs::read(&archive).expect("existing archive"),
+        old_bytes
+    );
+
+    let corrupt = f.directory.path().join("tampered.tar");
+    let mut corrupt_manifest = manifest;
+    corrupt_manifest["schema_version"] = deve_sub_storage_sqlite::embedded_schema_version().into();
+    write_test_archive(&corrupt, &corrupt_snapshot, &corrupt_manifest);
     let target = f.directory.path().join("untouched.db");
     setup_db(&target).await;
     let before = std::fs::read(&target).expect("existing target");

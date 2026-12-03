@@ -240,12 +240,9 @@ async fn upgrade_staged(
     if database::integrity_check(pool).await? != "ok" {
         bail!("staged migration integrity check failed");
     }
-    let violations = sqlx::query("PRAGMA foreign_key_check")
-        .fetch_all(pool)
-        .await?;
-    if !violations.is_empty() {
-        bail!("staged migration foreign-key check failed");
-    }
+    database::verify_foreign_keys(pool)
+        .await
+        .context("invalid staged migration")?;
     Ok(impact)
 }
 

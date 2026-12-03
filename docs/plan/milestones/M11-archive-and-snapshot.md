@@ -111,7 +111,11 @@ If the completed snapshot contains a `key_metadata` binding, the loaded key
 must match that binding before the archive is published. A bound snapshot
 requires its original key even when no explicit key option was supplied.
 The manifest fingerprint describes that checked key, not an unrelated key
-chosen by the operator. Backup verification never creates or changes a binding.
+chosen by the operator. Before publishing a backup, authenticate retained
+encrypted generation cache entries with the loaded key. Verify foreign-key
+integrity before publishing a backup or replacing a restore target. The
+current archive records counts for node security review batches, states and
+events. Backup verification never creates or changes a binding.
 
 ### Restore and migration
 

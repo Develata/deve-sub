@@ -26,7 +26,10 @@ consistent snapshot without holding a write lock.
 ### Generation-cache encryption upgrade
 
 Schema 0029 adds encrypted generated subscription payloads. Stop `serve` and
-run the explicit migration with the existing master key:
+keep a pre-upgrade backup with its matching master key. If the database
+already contains nodes and predates schema 0030, follow the
+[reviewed node mapping procedure](#历史节点安全清单). For a database without
+historical nodes, run the explicit migration with the existing master key:
 
 ```bash
 deve-sub migrate --db-path /path/to/deve-sub.db --key-path /path/to/master.key
@@ -116,8 +119,14 @@ remain isolated for inspection and are not automatically deleted by retries.
 
 ### Restoring from an older schema
 
-If the backup was created with an older schema version, `restore`
-automatically runs forward migrations after copying the snapshot:
+For a compatible older archive, `restore` runs forward migrations on the
+staged snapshot. A pre-0030 archive containing nodes requires the
+[reviewed node mapping procedure](#历史节点安全清单). Use the older binary to
+restore that archive into an isolated database with the matching key. Then
+preview and apply the reviewed migration to that copy, verify it, and create
+the archive for the current binary.
+
+For example, an older archive without nodes can be restored directly:
 
 ```bash
 deve-sub restore --input /old-backup.tar
@@ -145,8 +154,10 @@ unreadable or invalid key. Backup preserves any existing output archive, and
 restore preserves the target database. Check the
 key path before retrying; omitting it is not a substitute for correcting it.
 Backup also requires a matching key when the snapshot already has a database
-key binding. An old archive without a binding remains unverified; matching a
-manifest fingerprint alone does not prove all encrypted fields are readable.
+key binding. Backup authenticates retained generation cache entries with the
+matching key before writing the archive. Backup and restore check foreign-key
+integrity before replacing any output. Matching a manifest fingerprint alone
+does not prove all encrypted fields are readable.
 A downgrade needs the pre-upgrade archive and the corresponding older binary.
 Lifetime traffic projections remain in a backup after recent raw rows expire.
 

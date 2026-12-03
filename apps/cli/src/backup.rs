@@ -37,8 +37,8 @@ use deve_sub_security::MasterKey;
 #[path = "backup_database.rs"]
 pub(crate) mod database;
 use database::{
-    cache_backup_fingerprint, collect_row_counts, current_schema_version, fsync_dir, fsync_file,
-    integrity_check, vacuum_into,
+    COUNTED_TABLES, cache_backup_fingerprint, collect_row_counts, current_schema_version,
+    fsync_dir, fsync_file, integrity_check, vacuum_into,
 };
 
 /// Backup format version. Increment when the archive layout changes
@@ -129,41 +129,6 @@ pub struct BackupMetadata {
     pub os: String,
 }
 
-/// Tables whose row counts are recorded in the manifest for restore
-/// verification. Ordered alphabetically for stable output.
-const COUNTED_TABLES: &[&str] = &[
-    "audit_log",
-    "generation_cache",
-    "latency_records",
-    "node_overrides",
-    "node_source_bindings",
-    "node_tags",
-    "nodes",
-    "outbox_event",
-    "pool_meta",
-    "probe_runs",
-    "probe_sources",
-    "probe_traffic_totals",
-    "recovery_codes",
-    "sessions",
-    "source_items",
-    "source_refresh_jobs",
-    "source_snapshots",
-    "sources",
-    "subscription_short_codes",
-    "subscription_temp_links",
-    "subscription_tokens",
-    "subscription_traffic",
-    "subscriptions",
-    "tags",
-    "template_versions",
-    "templates",
-    "totp_secrets",
-    "traffic_daily_snapshots",
-    "traffic_totals",
-    "users",
-];
-
 /// Run the backup command: snapshot the database and write a versioned tar
 /// archive to `args.output`.
 pub async fn backup(args: BackupArgs) -> Result<()> {
@@ -177,13 +142,9 @@ pub async fn backup(args: BackupArgs) -> Result<()> {
     // WHY: explicit key intent must fail closed before snapshot or archive I/O.
     let cli_key_path = args.key_path.as_deref().map(Path::new);
     let key_path = cli_key_path.or_else(|| Some(Path::new(&config.security.master_key_path)));
-    let master_key_fingerprint = match key_path {
+    let loaded_key = match key_path {
         Some(p) if cli_key_path.is_some() || p.exists() => match MasterKey::load(p) {
-            Ok(k) => {
-                let fp = k.fingerprint()?;
-                tracing::info!(key_fingerprint = %fp, "master key fingerprint recorded in manifest");
-                Some(fp)
-            }
+            Ok(key) => Some(key),
             Err(e) => {
                 if cli_key_path.is_some() {
                     bail!(
@@ -199,6 +160,10 @@ pub async fn backup(args: BackupArgs) -> Result<()> {
         },
         _ => None,
     };
+    let master_key_fingerprint = loaded_key
+        .as_ref()
+        .map(MasterKey::fingerprint)
+        .transpose()?;
 
     tracing::info!(db_path = %db_path, output = %args.output.display(), "starting backup");
 
@@ -226,6 +191,16 @@ pub async fn backup(args: BackupArgs) -> Result<()> {
     database::verify_key_binding(&snapshot, master_key_fingerprint.as_deref(), None).await?;
     let master_key_fingerprint =
         cache_backup_fingerprint(&snapshot, master_key_fingerprint.as_deref()).await?;
+    // Verify the same immutable bytes that restore will read. A structurally
+    // valid envelope can still fail authentication and must not replace a backup.
+    if schema_version >= 29
+        && let Some(key) = &loaded_key
+    {
+        deve_sub_storage_sqlite::verify_generation_cache_payloads(&snapshot, key).await?;
+    }
+    database::verify_foreign_keys(&snapshot)
+        .await
+        .context("invalid backup snapshot")?;
     let row_counts = collect_row_counts(&snapshot).await?;
     let integrity = integrity_check(&snapshot).await?;
     snapshot.close().await;
@@ -503,6 +478,9 @@ pub async fn restore(args: RestoreArgs) -> Result<()> {
         let _ = fs::remove_file(&staging_path);
         bail!("database integrity check failed: {integrity}");
     }
+    database::verify_foreign_keys(&pool)
+        .await
+        .context("invalid restore snapshot")?;
 
     // WHY: force a WAL checkpoint before closing so the forward-migration
     // writes are flushed into the main DB file. Without this, the migration

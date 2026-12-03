@@ -6,7 +6,43 @@ use std::path::Path;
 
 use anyhow::{Context, Result, bail};
 
-use super::COUNTED_TABLES;
+/// Tables whose row counts are recorded in the manifest for restore
+/// verification. Ordered alphabetically for stable output.
+pub(super) const COUNTED_TABLES: &[&str] = &[
+    "audit_log",
+    "generation_cache",
+    "latency_records",
+    "node_overrides",
+    "node_source_bindings",
+    "node_security_recovery",
+    "node_security_recovery_events",
+    "node_security_review_batches",
+    "node_tags",
+    "nodes",
+    "outbox_event",
+    "pool_meta",
+    "probe_runs",
+    "probe_sources",
+    "probe_traffic_totals",
+    "recovery_codes",
+    "sessions",
+    "source_items",
+    "source_refresh_jobs",
+    "source_snapshots",
+    "sources",
+    "subscription_short_codes",
+    "subscription_temp_links",
+    "subscription_tokens",
+    "subscription_traffic",
+    "subscriptions",
+    "tags",
+    "template_versions",
+    "templates",
+    "totp_secrets",
+    "traffic_daily_snapshots",
+    "traffic_totals",
+    "users",
+];
 
 pub(crate) async fn current_schema_version(pool: &sqlx::sqlite::SqlitePool) -> Result<i64> {
     let row: (i64,) = sqlx::query_as("SELECT COALESCE(MAX(version), 0) FROM _sqlx_migrations")
@@ -171,6 +207,18 @@ pub(crate) async fn integrity_check(pool: &sqlx::sqlite::SqlitePool) -> Result<S
         .await
         .context("integrity_check query failed")?;
     Ok(row.0)
+}
+
+pub(crate) async fn verify_foreign_keys(pool: &sqlx::sqlite::SqlitePool) -> Result<()> {
+    if sqlx::query("PRAGMA foreign_key_check")
+        .fetch_optional(pool)
+        .await
+        .context("foreign_key_check query failed")?
+        .is_some()
+    {
+        bail!("database foreign-key check failed");
+    }
+    Ok(())
 }
 
 pub(crate) fn fsync_file(path: &Path) -> Result<()> {

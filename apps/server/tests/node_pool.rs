@@ -18,6 +18,8 @@ mod input_validation;
 
 #[path = "node_pool/import_outcomes.rs"]
 mod import_outcomes;
+#[path = "node_pool/pagination.rs"]
+mod pagination;
 
 use deve_sub_application::{DbHealthPort, GeoIpPort, LoginRateLimiter, SubscriptionFetcher};
 use deve_sub_domain::{

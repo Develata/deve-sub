@@ -122,6 +122,13 @@ subscription's current short code atomically. It never trusts an old ID read by
 the caller. Concurrent replacements preserve exactly one current credential;
 failed writes preserve the previous credential and reference.
 
+### Node list pagination (M4)
+
+The API reads up to 10,000 nodes in ascending ID order after the exclusive
+cursor. It returns the last ID of the current page as continuation only
+when the same read finds another matching node. The adapter decodes and
+decrypts only the returned entries.
+
 ### Source refresh cancellation boundary (M4)
 
 Manual and scheduled refreshes share the application cancellation registry.

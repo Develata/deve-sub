@@ -40,6 +40,7 @@ pub struct NodesProps {
     lang: Signal<Language>,
 }
 
+#[component]
 pub fn NodesPage(props: NodesProps) -> Element {
     let l = *props.lang.read();
     let mut nodes = use_signal(Vec::<NodeDto>::new);
@@ -323,7 +324,7 @@ pub fn NodesPage(props: NodesProps) -> Element {
                 input {
                     class: "flex-1 rounded-md border border-stone-300 px-3 py-2 text-sm shadow-sm focus:border-amber-500 focus:outline-none focus:ring-1 focus:ring-amber-500 dark:border-stone-700 dark:bg-stone-800 dark:text-stone-100",
                     r#type: "search",
-                    placeholder: {t(l, "nodes.search")},
+                    placeholder: t(l, "nodes.search"),
                     value: "{search}",
                     oninput: move |e| {
                         search.set(e.value());

@@ -16,6 +16,7 @@ pub struct TagManagerProps {
 }
 
 /// Edit tag identities through the typed administration API.
+#[component]
 pub fn TagManager(props: TagManagerProps) -> Element {
     let l = *props.lang.read();
     let mut tags = use_signal(Vec::<TagDto>::new);
@@ -35,7 +36,7 @@ pub fn TagManager(props: TagManagerProps) -> Element {
             Err(e) => error.set(e.message),
         }
     });
-    let mut save = move |_| {
+    let save = move |_| {
         if *busy.read() || !*loaded.read() {
             return;
         }
@@ -65,7 +66,7 @@ pub fn TagManager(props: TagManagerProps) -> Element {
             busy.set(false);
         });
     };
-    let mut remove = move |_| {
+    let remove = move |_| {
         if *busy.read() {
             return;
         }
@@ -115,14 +116,14 @@ pub fn TagManager(props: TagManagerProps) -> Element {
                 if let Some(tag) = deleting.read().as_ref() {
                     div { class: "my-3 space-y-2", role: "alert",
                         p { "{tag.name}: " {t(l, "nodes.tag_delete_confirm")} }
-                        button { class: "node-control text-red-600", disabled: *busy.read(), onclick: move |e| remove(e), {t(l, "common.delete")} }
+                        button { class: "node-control text-red-600", disabled: *busy.read(), onclick: remove, {t(l, "common.delete")} }
                         button { class: "node-control", disabled: *busy.read(), onclick: move |_| deleting.set(None), {t(l, "common.cancel")} }
                     }
                 }
                 div { class: "flex flex-wrap gap-2",
                     input { class: "node-control min-w-0 flex-1", autofocus: true, aria_label: t(l, "nodes.tag_new_name"), placeholder: t(l, "nodes.tag_new_name"), value: "{name}", disabled: *busy.read(), oninput: move |e| name.set(e.value()) }
                     input { class: "node-control", r#type: "color", aria_label: t(l, "nodes.tag_color"), value: "{color}", disabled: *busy.read(), oninput: move |e| color.set(e.value()) }
-                    button { class: "node-control", disabled: *busy.read() || !*loaded.read() || name.read().trim().is_empty(), onclick: move |e| save(e), if editing.read().is_some() { {t(l, "common.save")} } else { {t(l, "nodes.tag_create")} } }
+                    button { class: "node-control", disabled: *busy.read() || !*loaded.read() || name.read().trim().is_empty(), onclick: save, if editing.read().is_some() { {t(l, "common.save")} } else { {t(l, "nodes.tag_create")} } }
                 }
                 div { class: "mt-5 flex justify-end", button { class: "node-control", disabled: *busy.read(), onclick: move |_| props.on_close.call(()), {t(l, "common.close")} } }
             }

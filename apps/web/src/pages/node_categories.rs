@@ -43,6 +43,7 @@ pub struct NodeCategoriesProps {
 }
 
 /// Render wrapping category buttons with keyboard, selected and retry states.
+#[component]
 pub fn NodeCategories(props: NodeCategoriesProps) -> Element {
     let l = props.lang;
     let count = |n: usize| if props.counts_ready { n.to_string() } else { "—".into() };

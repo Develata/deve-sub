@@ -251,6 +251,7 @@ mod components {
     }
 
     /// Language switcher (Zh/En) with persistence.
+    #[component]
     pub fn LanguageSwitcher(props: LanguageSwitcherProps) -> Element {
         let l = *props.lang.read();
         rsx! {

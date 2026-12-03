@@ -20,6 +20,7 @@ pub struct UserModalsProps {
     on_submit: EventHandler<()>,
 }
 
+#[component]
 pub fn UserModals(mut props: UserModalsProps) -> Element {
     let l = *props.lang.read();
     let is_create_modal = matches!(*props.modal.read(), Modal::Create);

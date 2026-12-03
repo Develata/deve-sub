@@ -25,6 +25,7 @@ pub struct SubscriptionModalsProps {
     on_submit: EventHandler<()>,
 }
 
+#[component]
 pub fn SubscriptionModals(mut props: SubscriptionModalsProps) -> Element {
     let l = *props.lang.read();
     let state = props.modal.read().clone();

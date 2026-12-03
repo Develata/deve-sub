@@ -10,6 +10,7 @@ pub struct AuditTableProps {
     pub lang: Language,
 }
 
+#[component]
 pub fn AuditTable(props: AuditTableProps) -> Element {
     let l = props.lang;
     rsx! {

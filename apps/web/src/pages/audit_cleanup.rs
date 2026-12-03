@@ -15,6 +15,7 @@ pub struct AuditCleanupProps {
     on_cleaned: EventHandler<()>,
 }
 
+#[component]
 pub fn AuditCleanup(props: AuditCleanupProps) -> Element {
     let l = *props.lang.read();
     let mut policy = use_signal(|| None::<AuditPolicyResponse>);
@@ -31,7 +32,7 @@ pub fn AuditCleanup(props: AuditCleanupProps) -> Element {
             Err(e) => error.set(e.message),
         }
     });
-    let mut do_preview = move |_| {
+    let do_preview = move |_| {
         if *busy.read() {
             return;
         }
@@ -56,7 +57,7 @@ pub fn AuditCleanup(props: AuditCleanupProps) -> Element {
             busy.set(false);
         });
     };
-    let mut confirm = move |_| {
+    let confirm = move |_| {
         if *busy.read() {
             return;
         }
@@ -122,7 +123,7 @@ pub fn AuditCleanup(props: AuditCleanupProps) -> Element {
                         for days in [1, 7, 30, 90, 180, 365] { option { value: "{days}", "{days}" } }
                     }
                 }
-                button { class: "rounded-md border border-stone-300 px-4 py-2 text-sm disabled:opacity-50 dark:border-stone-700", disabled: *busy.read(), onclick: move |e| do_preview(e), {tr(l, "预览清理", "Preview cleanup")} }
+                button { class: "rounded-md border border-stone-300 px-4 py-2 text-sm disabled:opacity-50 dark:border-stone-700", disabled: *busy.read(), onclick: do_preview, {tr(l, "预览清理", "Preview cleanup")} }
             }
             if *busy.read() { p { role: "status", {tr(l, "正在处理…", "Working…")} } }
             if !error.read().is_empty() { p { role: "alert", class: "text-sm text-red-600 dark:text-red-400", "{error}" } }
@@ -133,7 +134,7 @@ pub fn AuditCleanup(props: AuditCleanupProps) -> Element {
                     p { {tr(l, "本批待清理：", "Entries in this batch: ")} "{value.entry_ids.len()}" }
                     if value.has_more { p { {tr(l, "还有更早日志未纳入本批，完成后可再次预览清理。", "More old events remain beyond this batch. Preview again after completion.")} } }
                     if !value.entry_ids.is_empty() {
-                        button { class: "rounded-md bg-red-700 px-4 py-2 font-medium text-white disabled:opacity-50", disabled: *busy.read(), onclick: move |e| confirm(e), {tr(l, "确认清理本批", "Confirm batch cleanup")} }
+                        button { class: "rounded-md bg-red-700 px-4 py-2 font-medium text-white disabled:opacity-50", disabled: *busy.read(), onclick: confirm, {tr(l, "确认清理本批", "Confirm batch cleanup")} }
                     }
                     button { class: "ml-3 px-3 py-2", disabled: *busy.read(), onclick: move |_| preview.set(None), {tr(l, "取消", "Cancel")} }
                 }

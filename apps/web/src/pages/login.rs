@@ -24,12 +24,13 @@ enum Stage {
     TwoFactorChallenge,
 }
 
+#[component]
 pub fn LoginPage(props: LoginProps) -> Element {
     let l = *props.lang.read();
     let mut username = use_signal(String::new);
     let mut password = use_signal(String::new);
     let mut code = use_signal(String::new);
-    let mut error = use_signal(|| String::new());
+    let mut error = use_signal(String::new);
     let mut loading = use_signal(|| false);
     let mut stage = use_signal(|| Stage::Credentials);
     let mut challenge_token = use_signal(String::new);

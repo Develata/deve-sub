@@ -22,6 +22,7 @@ pub struct SubscriptionsProps {
     lang: Signal<Language>,
 }
 
+#[component]
 pub fn SubscriptionsPage(props: SubscriptionsProps) -> Element {
     let l = *props.lang.read();
     let list = use_subscription_list();
@@ -45,12 +46,12 @@ pub fn SubscriptionsPage(props: SubscriptionsProps) -> Element {
             let _ = region.focus();
         }
     });
-    let mut copied_id = use_signal(|| String::new());
+    let mut copied_id = use_signal(String::new);
     let mut action_error = use_signal(String::new);
     let mut modal = use_signal(|| Modal::None);
-    let mut form_error = use_signal(|| String::new());
+    let mut form_error = use_signal(String::new);
     let mut saving = use_signal(|| false);
-    let mut info_msg = use_signal(|| String::new());
+    let mut info_msg = use_signal(String::new);
 
     let mut f_name = use_signal(String::new);
     let mut f_slug = use_signal(String::new);
@@ -68,7 +69,7 @@ pub fn SubscriptionsPage(props: SubscriptionsProps) -> Element {
         subscription_list::refresh(list);
     };
 
-    let mut copy_link = move |id: String| {
+    let copy_link = move |id: String| {
         action_error.set(String::new());
         copied_id.set(String::new());
         spawn(async move {
@@ -109,7 +110,7 @@ pub fn SubscriptionsPage(props: SubscriptionsProps) -> Element {
         modal.set(Modal::Create);
     };
 
-    let mut open_edit = move |s: SubscriptionDto| {
+    let open_edit = move |s: SubscriptionDto| {
         if *saving.read() {
             return;
         }
@@ -128,7 +129,7 @@ pub fn SubscriptionsPage(props: SubscriptionsProps) -> Element {
         modal.set(Modal::Edit(s));
     };
 
-    let mut open_delete = move |s: SubscriptionDto| {
+    let open_delete = move |s: SubscriptionDto| {
         if *saving.read() {
             return;
         }
@@ -136,7 +137,7 @@ pub fn SubscriptionsPage(props: SubscriptionsProps) -> Element {
         modal.set(Modal::Delete(s));
     };
 
-    let mut open_temp_link = move |s: SubscriptionDto| {
+    let open_temp_link = move |s: SubscriptionDto| {
         if *saving.read() {
             return;
         }
@@ -152,7 +153,7 @@ pub fn SubscriptionsPage(props: SubscriptionsProps) -> Element {
         modal.set(Modal::None);
     };
 
-    let mut do_rotate = move |sub: SubscriptionDto| {
+    let do_rotate = move |sub: SubscriptionDto| {
         if *saving.read() {
             return;
         }
@@ -160,7 +161,7 @@ pub fn SubscriptionsPage(props: SubscriptionsProps) -> Element {
         modal.set(Modal::Rotate(sub));
     };
 
-    let mut open_regenerate = move |sub: SubscriptionDto| {
+    let open_regenerate = move |sub: SubscriptionDto| {
         if *saving.read() {
             return;
         }
@@ -421,9 +422,9 @@ pub fn SubscriptionsPage(props: SubscriptionsProps) -> Element {
                             tbody { role: "rowgroup",
                                 for sub in list_state.subscriptions() {
                                     SubscriptionRow { key: "{sub.id}", lang: l, sub: sub.clone(), copied: *copied_id.read() == sub.id,
-                                        on_copy: move |id| copy_link(id), on_edit: move |sub| open_edit(sub),
-                                        on_rotate: move |sub| do_rotate(sub), on_regenerate: move |sub| open_regenerate(sub),
-                                        on_temp_link: move |sub| open_temp_link(sub), on_delete: move |sub| open_delete(sub) }
+                                        on_copy: copy_link, on_edit: open_edit,
+                                        on_rotate: do_rotate, on_regenerate: open_regenerate,
+                                        on_temp_link: open_temp_link, on_delete: open_delete }
                                 }
                             }
                         }

@@ -20,10 +20,11 @@ pub struct SettingsProps {
     on_lang_change: EventHandler<Language>,
 }
 
+#[component]
 pub fn SettingsPage(props: SettingsProps) -> Element {
     let l = *props.lang.read();
     let current_theme = *props.theme.read();
-    let mut reduce_motion = use_signal(|| crate::theme::read_reduce_motion());
+    let mut reduce_motion = use_signal(crate::theme::read_reduce_motion);
     let mut custom_accent =
         use_signal(|| crate::theme::read_custom_accent().unwrap_or_else(|| "#d97706".to_string()));
     let mut use_custom_accent = use_signal(|| crate::theme::read_custom_accent().is_some());

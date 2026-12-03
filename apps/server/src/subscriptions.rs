@@ -161,7 +161,7 @@ async fn list_subscriptions(
             )
         })?;
 
-    let subs = subscription::list_subscriptions(
+    let page = subscription::list_subscriptions(
         state.subscription_repo.as_ref(),
         admin.user.id,
         cursor,
@@ -170,16 +170,13 @@ async fn list_subscriptions(
     .await
     .map_err(|e| map_subscription_app_error(e, "list_subscriptions"))?;
 
-    let next_cursor = if subs.len() as u32 >= limit {
-        subs.last().map(|s| s.id.to_string())
-    } else {
-        None
-    };
-
-    let dtos: Vec<SubscriptionDto> = subs.iter().map(|s| subscription_to_dto(s, None)).collect();
     Ok(Json(ListSubscriptionsResponse {
-        subscriptions: dtos,
-        next_cursor,
+        subscriptions: page
+            .subscriptions
+            .iter()
+            .map(|subscription| subscription_to_dto(subscription, None))
+            .collect(),
+        next_cursor: page.next_cursor.map(|id| id.to_string()),
     }))
 }
 

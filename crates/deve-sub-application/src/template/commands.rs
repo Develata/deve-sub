@@ -5,6 +5,7 @@
 //! not execute SQL directly. One API operation maps to one command. See
 //! `docs/plan/03-architecture.md` §"Lightweight CQRS".
 
+use deve_sub_domain::template::TemplatePage;
 use deve_sub_domain::{
     SubscriptionTemplate, TemplateRepository, TemplateVersion, TemplateVersionRepository,
 };
@@ -229,9 +230,8 @@ pub async fn get_template_by_name(
 
 /// List templates with cursor pagination.
 ///
-/// Returns up to `limit` templates whose ULID is greater than `cursor` (or
-/// all if `cursor` is `None`). The caller derives the next cursor from the
-/// last element's ID.
+/// The page uses an exclusive ID cursor. Continuation is present when
+/// more templates follow.
 ///
 /// # Errors
 /// - [`TemplateAppError::Template`] — storage error.
@@ -239,7 +239,7 @@ pub async fn list_templates(
     repo: &dyn TemplateRepository,
     cursor: Option<TemplateId>,
     limit: Option<u32>,
-) -> Result<Vec<SubscriptionTemplate>, TemplateAppError> {
+) -> Result<TemplatePage, TemplateAppError> {
     let limit = limit.unwrap_or(DEFAULT_LIST_LIMIT);
     repo.list(cursor, limit).await.map_err(map_template_error)
 }

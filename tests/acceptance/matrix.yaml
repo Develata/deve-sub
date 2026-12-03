@@ -1185,7 +1185,7 @@ cases:
     dimensions: []
     preconditions: []
     steps: []
-    assertions: ["Schema 验证通过"]
+    assertions: ["Schema 验证通过", "填满模板末页时结束分页"]
     fixtures: []
     evidence:
       tests:
@@ -1193,6 +1193,7 @@ cases:
         - "tests/e2e/functional/templates.ui.spec.ts::FUNC-CLASH-EDITOR"
         - "tests/e2e/functional/lifecycle.ui.spec.ts::FUNC-PAGINATION"
         - "apps/server/tests/template_management.rs::gen001_template_crud_roundtrip"
+        - "apps/server/tests/subscription_management/pagination.rs::gen001_full_template_page_ends_when_no_template_remains"
       status: pass
   - id: GEN-002
     title: 非法模板
@@ -2520,8 +2521,8 @@ cases:
     layer: E2E
     dimensions: [desktop, mobile, pagination]
     preconditions: ["隔离数据库、管理员、合成节点与模板"]
-    steps: ["Web表单使用默认选择创建订阅", "获取生成链接", "加载第51条订阅及模板选项"]
-    assertions: ["创建成功且返回内容可获取", "后续订阅记录与模板选择可达", "额度仅空白表示不限，正整数不超过i64最大值，非法输入不丢失草稿或改写旧值"]
+    steps: ["Web表单使用默认选择创建订阅", "获取生成链接", "加载第51条订阅", "按页加载100或101个模板选项"]
+    assertions: ["创建成功且返回内容可获取", "订阅游标只计算当前账号的记录，满末页结束分页，模板选项完整", "额度仅空白表示不限，正整数不超过i64最大值，非法输入不丢失草稿或改写旧值"]
     fixtures: ["tests/e2e/functional/fixture.ts"]
     evidence:
       tests:
@@ -2529,6 +2530,7 @@ cases:
         - "tests/e2e/functional/subscription-actions.ui.spec.ts::FUNC-SUB-DIALOG"
         - "tests/e2e/functional/subscription-focus.ui.spec.ts::FUNC-SUB-COMPLETION"
         - "apps/server/tests/subscription_management/integer_bounds.rs::out016_integer_bounds_reject_overflow_without_mutation"
+        - "apps/server/tests/subscription_management/pagination.rs::out016_subscription_cursor_counts_only_the_current_owner"
         - "tests/e2e/functional/subscription-forms.ui.spec.ts"
         - "tests/e2e/functional/organization.ui.spec.ts::FUNC-SUB-CREATE"
         - "tests/e2e/functional/lifecycle.ui.spec.ts::FUNC-PAGINATION"

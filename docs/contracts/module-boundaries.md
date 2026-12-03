@@ -108,6 +108,13 @@ the group names and types in the error message. Cache keys
 include a generation semantics version; old active/fallback entries whose keys
 do not match current semantics are unavailable until valid regeneration.
 
+### Template and subscription listing (M5/M6)
+
+Both lists use ascending IDs and an exclusive cursor. The API returns the
+current page's last ID as continuation only when the same SQLite read finds
+another row. The subscription read applies the current owner to the entire
+selection. The repos decode only the rows returned for the requested page.
+
 ### Short-code replacement boundary (M6)
 
 `ShortCodeRepository::replace` receives the new credential and replaces its

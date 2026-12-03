@@ -2,20 +2,60 @@ import { test, expect, navigate, templateYaml } from './fixture';
 
 test('FUNC-PAGINATION sources, templates and subscriptions remain reachable beyond the first page', async ({ api, page }) => {
   const templates: string[] = [];
-  for (let i = 0; i < 51; i++) {
-    const name = `Fixture-${String(i).padStart(2, '0')}`;
+  const fixtureName = (i: number) => `Fixture-${String(i).padStart(2, '0')}`;
+  const addTemplate = async (i: number) => {
+    const name = fixtureName(i);
     const response = await api.post('/api/v1/templates', { data: { name, spec_yaml: templateYaml(name) } });
-    expect(response.status()).toBe(201); templates.push((await response.json()).template.id);
+    expect(response.status()).toBe(201);
+    templates.push((await response.json()).template.id);
+  };
+  const addSubscription = async (i: number) => {
+    const name = fixtureName(i);
     expect((await api.post('/api/v1/subscriptions', { data: { name, slug: `fixture-${i}`, template_id: templates[0], profile: 'mihomo', node_selection: { mode: 'dynamic' } } })).status()).toBe(201);
+  };
+  for (let i = 0; i < 50; i++) {
+    await addTemplate(i);
+    await addSubscription(i);
+    const name = fixtureName(i);
     if (i < 21) expect((await api.post('/api/v1/sources', { data: { name, source_type: 'uri_list', url: `https://source-${i}.example.com/sub` } })).status()).toBe(201);
   }
-  for (const [label, count] of [[/^订阅源$|^Sources$/, 21], [/^模板$|^Templates$/, 51], [/^长期订阅$|^Subscriptions$/, 51]] as const) {
+  const loadMore = page.getByRole('button', { name: /加载更多|Load more/i });
+  const catalogs = [/^模板$|^Templates$/, /^长期订阅$|^Subscriptions$/] as const;
+  for (const label of catalogs) {
     await navigate(page, label);
-    await page.getByRole('button', { name: /加载更多|Load more/i }).click();
-    await expect(page.locator('tbody tr')).toHaveCount(count);
+    await expect(page.locator('tbody tr')).toHaveCount(50);
+    await expect(loadMore).toHaveCount(0);
   }
-  await page.getByRole('button', { name: /^添加订阅$|^Add Subscription$/ }).click();
-  await expect(page.getByRole('dialog').locator('select').first().locator('option')).toHaveCount(51);
+  await addTemplate(50);
+  await addSubscription(50);
+  for (const [label, count] of [[/^订阅源$|^Sources$/, 21], [catalogs[0], 51], [catalogs[1], 51]] as const) {
+    await navigate(page, label);
+    await loadMore.click();
+    await expect(page.locator('tbody tr')).toHaveCount(count);
+    await expect(loadMore).toHaveCount(0);
+  }
+
+  const templateRequests: URL[] = [];
+  page.on('request', request => {
+    const url = new URL(request.url());
+    if (url.pathname === '/api/v1/templates' && url.searchParams.get('limit') === '100') {
+      templateRequests.push(url);
+    }
+  });
+  for (let i = 51; i < 100; i++) await addTemplate(i);
+  for (const optionCount of [100, 101]) {
+    if (optionCount === 101) await addTemplate(100);
+    templateRequests.length = 0;
+    await navigate(page, catalogs[1]);
+    await page.getByRole('button', { name: /^添加订阅$|^Add Subscription$/ }).click();
+    const options = page.getByRole('dialog').locator('select').first().locator('option');
+    await expect(options).toHaveCount(optionCount);
+    const ids = await options.evaluateAll(elements => elements.map(element => (element as HTMLOptionElement).value));
+    expect(ids.sort()).toEqual([...templates].sort());
+    expect(templateRequests.map(url => url.searchParams.has('cursor'))).toEqual(
+      optionCount === 100 ? [false] : [false, true],
+    );
+  }
 });
 
 test('FUNC-SOURCE-JOBS overlapping refreshes retain independent state and failure recovery', async ({ api, page }) => {

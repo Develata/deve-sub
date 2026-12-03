@@ -17,7 +17,7 @@ pub mod scheduler;
 
 pub use commands::{
     CreateSourceParams, ListNodesParams, UpdateSourceParams, create_source, delete_source,
-    get_node, get_source, import_nodes, list_nodes, list_sources, update_source,
+    get_node, get_source, import_nodes, list_node_page, list_nodes, list_sources, update_source,
 };
 pub use error::SourceAppError;
 pub use fetcher::{FetchError, FetchResult, SubscriptionFetcher};

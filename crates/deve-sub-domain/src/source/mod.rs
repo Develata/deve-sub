@@ -15,9 +15,9 @@ pub mod source_item;
 pub use entity::{Source, SourceConfigUpdate, SourceFilterRules, SourceType};
 pub use error::SourceError;
 pub use ports::{
-    ImportOutcome, ImportResult, NodeFilter, NodePoolEntry, NodePoolRepository, PoolMetaRepository,
-    ReconcileEntry, ReconcileInput, ReconcileResult, SourceRefreshJobRepository, SourceRepository,
-    SourceSnapshotRepository,
+    ImportOutcome, ImportResult, NodeFilter, NodePoolEntry, NodePoolPage, NodePoolRepository,
+    PoolMetaRepository, ReconcileEntry, ReconcileInput, ReconcileResult,
+    SourceRefreshJobRepository, SourceRepository, SourceSnapshotRepository,
 };
 pub use refresh_job::{RefreshPhase, SourceRefreshJob, SourceRefreshJobStatus};
 pub use snapshot::SourceSnapshot;

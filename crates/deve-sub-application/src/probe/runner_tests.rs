@@ -128,6 +128,14 @@ impl NodePoolRepository for StubPool {
     ) -> Result<Vec<NodePoolEntry>, SourceError> {
         unimplemented!()
     }
+    async fn list_node_page(
+        &self,
+        _filter: &deve_sub_domain::source::NodeFilter,
+        _cursor: Option<NodeId>,
+        _limit: u32,
+    ) -> Result<deve_sub_domain::source::NodePoolPage, SourceError> {
+        unimplemented!("not needed for these tests")
+    }
     async fn get_node(&self, id: NodeId) -> Result<Option<NodePoolEntry>, SourceError> {
         Ok(Some(NodePoolEntry {
             node: make_test_node(id),

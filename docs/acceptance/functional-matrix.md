@@ -101,7 +101,7 @@ Web 证据，不改变 TRAFFIC-002 的历史查询语义或 OUT-016 的订阅管
 | `tests/e2e/functional/subscription-actions.ui.spec.ts::FUNC-SUB-ACTIONS` | OUT-016/UI-009/010 | 常用动作、键盘展开、重生成和删除的取消/确认 | 44px 常用按钮在视口内，六个既有动作可达；确认说明名称和后果、默认取消；取消不写入，确认后真实链接/删除结果成立 |
 | `tests/e2e/functional/subscription-actions.ui.spec.ts::FUNC-SUB-DIALOG` | OUT-016/UI-009/010 | 390×420，注入链接、summary、tabindex、可编辑与不可编辑内容及隐藏/禁用项 | 窗口有界，Tab/Shift+Tab 边界正确，禁用 fieldset、关闭 details、inert 与不可见内容不进入顺序，Escape 返回编辑入口 |
 | `tests/e2e/functional/subscription-focus.ui.spec.ts::FUNC-SUB-COMPLETION` | OUT-016/UI-009/010 | 创建、轮转、临时链接各自挂起、503、键盘重试与复制；420px 高视口 | 等待、失败和一次性链接均接收窗口内焦点；草稿保留、键盘重试真实保存，链接可获取内容，复制值正确，关闭返回入口 |
-| `tests/e2e/functional/node-table.ui.spec.ts::FUNC-NODE-TABLE` | UI-008/009/010 | 真实导入 10,000 节点，首尾虚拟行、窄屏键盘滚动、行内操作与筛选 | 六列语义完整，含表头总数为 10,001、首末位置为 2/10,001；渲染不超过 24 行、元素少于 500；筛选后总数/位置更新，操作可达，页面无横向溢出 |
+| `tests/e2e/functional/node-table.ui.spec.ts::FUNC-NODE-TABLE` | UI-008/009/010 | 真实导入 10,000 节点，首尾虚拟行、窄屏键盘滚动、行内操作与筛选。追加第 10,001 条并翻页 | 表格具备六列语义，含表头总数为 10,001、首末位置为 2/10,001。渲染不超过 24 行、元素少于 500。筛选后总数和位置更新，操作可达，页面无横向溢出。10,000 条时隐藏「加载更多」，加载第 10,001 条后结束分页 |
 | `tests/e2e/functional/node-projection.ui.spec.ts::FUNC-NODE-PROJECTION-SOURCE` | NODE-004/005 | 列表换源和缩短、刷新 503 后沿非空 cursor 续页 | 已加载行和选择保留，失败不丢 cursor；索引位置变化后批量请求仍只包含当前匹配 ID |
 | `tests/e2e/functional/node-projection.ui.spec.ts::FUNC-NODE-PROJECTION-CONTENT` | NODE-005 | 相同索引、相同分类统计，行内容变化且目录响应延迟 | 名称、状态、地区和标签即时更新；分类身份和目录更新独立，计数一致 |
 | `tests/e2e/functional/node-projection.ui.spec.ts::FUNC-NODE-PROJECTION-SELECT-NOW` | UI-008/NODE-004 | 同一任务内输入再点击选择；选择 50 个已加载节点 | 批量请求使用点击时筛选结果；全选覆盖全部匹配节点，超过虚拟窗口的部分也包含 |

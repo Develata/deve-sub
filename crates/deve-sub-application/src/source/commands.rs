@@ -4,6 +4,7 @@
 //! not execute SQL directly. One API operation maps to one command. See
 //! `docs/plan/03-architecture.md` §"Lightweight CQRS".
 
+use deve_sub_domain::source::NodePoolPage;
 use deve_sub_domain::{
     ImportResult, NodeFilter, NodePoolEntry, NodePoolRepository, ProtocolKind, Source, SourceError,
     SourceFilterRules, SourceRepository, SourceType,
@@ -250,6 +251,20 @@ pub async fn list_nodes(
 ) -> Result<Vec<NodePoolEntry>, SourceAppError> {
     pool_repo
         .list_nodes(&params.to_filter(), params.cursor, params.limit)
+        .await
+        .map_err(map_source_error)
+}
+
+/// Read the requested node page and its continuation.
+///
+/// # Errors
+/// Returns a source error if loading the page fails.
+pub async fn list_node_page(
+    pool_repo: &dyn NodePoolRepository,
+    params: ListNodesParams,
+) -> Result<NodePoolPage, SourceAppError> {
+    pool_repo
+        .list_node_page(&params.to_filter(), params.cursor, params.limit)
         .await
         .map_err(map_source_error)
 }

@@ -190,6 +190,14 @@ pub struct NodePoolEntry {
     pub tags: Vec<Tag>,
 }
 
+/// A page of matching node pool entries in ascending ID order.
+pub struct NodePoolPage {
+    /// Entries returned for the current page.
+    pub entries: Vec<NodePoolEntry>,
+    /// The last returned ID when another matching entry exists.
+    pub next_cursor: Option<NodeId>,
+}
+
 /// Filters applied to node pool queries.
 ///
 /// All fields optional; `None` means no filter on that dimension. Used by
@@ -296,6 +304,14 @@ pub trait NodePoolRepository: Send + Sync {
         cursor: Option<NodeId>,
         limit: u32,
     ) -> Result<Vec<NodePoolEntry>, SourceError>;
+
+    /// Read a bounded page and its continuation using the same filters and snapshot.
+    async fn list_node_page(
+        &self,
+        filter: &NodeFilter,
+        cursor: Option<NodeId>,
+        limit: u32,
+    ) -> Result<NodePoolPage, SourceError>;
 
     /// Get a single node by ID, including pool metadata.
     ///

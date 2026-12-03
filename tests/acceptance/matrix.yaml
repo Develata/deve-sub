@@ -109,11 +109,12 @@ cases:
     dimensions: []
     preconditions: []
     steps: []
-    assertions: ["滚动、筛选和选择不明显卡顿"]
+    assertions: ["滚动、筛选和选择不明显卡顿", "10,000 条为末页时结束分页，第 10,001 条可继续加载"]
     fixtures: []
     evidence:
       tests:
         - "tests/e2e/specs/ui-008-10k-nodes.spec.ts::UI-008"
+        - "tests/e2e/functional/node-table.ui.spec.ts::FUNC-NODE-TABLE"
         - "tests/e2e/functional/node-projection.ui.spec.ts::FUNC-NODE-PROJECTION-SELECT-NOW"
       status: pass
   - id: UI-009
@@ -882,7 +883,7 @@ cases:
     dimensions: []
     preconditions: []
     steps: []
-    assertions: ["成功、失败和重复分别统计"]
+    assertions: ["成功、失败和重复分别统计", "节点分页仅在筛选后仍有记录时返回下一页游标"]
     fixtures: []
     evidence:
       tests:
@@ -898,6 +899,8 @@ cases:
         - "tests/e2e/functional/import.ui.spec.ts::FUNC-IMPORT-PENDING"
         - "apps/server/tests/node_pool.rs::import_unparseable_returns_400"
         - "apps/server/tests/node_pool.rs::list_returns_imported_nodes"
+        - "apps/server/tests/node_pool/pagination.rs::full_filtered_page_reports_only_matching_continuation"
+        - "apps/server/tests/node_pool/pagination.rs::unreadable_node_fails_only_on_its_own_page"
       status: pass
   - id: NODE-002
     title: 文件导入

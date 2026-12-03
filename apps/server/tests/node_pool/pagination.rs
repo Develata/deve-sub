@@ -128,31 +128,43 @@ async fn invalid_chain_does_not_extend_an_active_page_or_break_earlier_diagnosti
         .execute(&pool)
         .await
         .expect("dependent chain");
-    sqlx::query("UPDATE nodes SET chain_json = '[invalid' WHERE id = ?")
-        .bind(&ids[1])
-        .execute(&pool)
-        .await
-        .expect("simulate a damaged chain");
+    for broken_chain in ["[invalid", "{}", "[null]", r#"["absent"]"#] {
+        sqlx::query("UPDATE nodes SET chain_json = ? WHERE id = ?")
+            .bind(broken_chain)
+            .bind(&ids[1])
+            .execute(&pool)
+            .await
+            .expect("simulate a damaged chain");
+
+        let active = read_page(&router, &cookie, "limit=1").await;
+        assert_eq!(active.nodes.len(), 1, "{broken_chain}");
+        assert_eq!(active.nodes[0].id, ids[0], "{broken_chain}");
+        assert_eq!(active.next_cursor, None, "{broken_chain}");
+
+        let first = read_page(&router, &cookie, "limit=1&include_inactive=true").await;
+        assert_eq!(first.nodes.len(), 1, "{broken_chain}");
+        assert_eq!(first.nodes[0].id, ids[0], "{broken_chain}");
+        assert_eq!(
+            first.next_cursor.as_deref(),
+            Some(ids[0].as_str()),
+            "{broken_chain}"
+        );
+        let failed = router
+            .clone()
+            .oneshot(with_cookie(
+                get(&format!(
+                    "/api/v1/nodes?limit=1&include_inactive=true&cursor={}",
+                    ids[0]
+                )),
+                &cookie,
+            ))
+            .await
+            .expect("read damaged chain");
+        assert_eq!(
+            failed.status(),
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "{broken_chain}"
+        );
+    }
     pool.close().await;
-
-    let active = read_page(&router, &cookie, "limit=1").await;
-    assert_eq!(active.nodes.len(), 1);
-    assert_eq!(active.nodes[0].id, ids[0]);
-    assert_eq!(active.next_cursor, None);
-
-    let first = read_page(&router, &cookie, "limit=1&include_inactive=true").await;
-    assert_eq!(first.nodes.len(), 1);
-    assert_eq!(first.nodes[0].id, ids[0]);
-    assert_eq!(first.next_cursor.as_deref(), Some(ids[0].as_str()));
-    let failed = router
-        .oneshot(with_cookie(
-            get(&format!(
-                "/api/v1/nodes?limit=1&include_inactive=true&cursor={}",
-                ids[0]
-            )),
-            &cookie,
-        ))
-        .await
-        .expect("read damaged chain");
-    assert_eq!(failed.status(), StatusCode::INTERNAL_SERVER_ERROR);
 }

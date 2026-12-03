@@ -149,7 +149,11 @@ impl NodeRow {
         let security_quarantined = match self.chain_security {
             0 => false,
             1 => true,
-            _ => return Err(SourceError::Storage("invalid stored chain JSON".to_owned())),
+            _ => {
+                return Err(SourceError::Storage(
+                    "invalid stored chain dependency".to_owned(),
+                ));
+            }
         };
         let node_id = NodeId::parse(&self.id).map_err(|e| SourceError::Storage(e.to_string()))?;
 
@@ -314,7 +318,7 @@ pub(crate) const NODE_COLUMNS: &str = "n.id, n.display_name, n.protocol_kind, n.
 /// Chain eligibility includes the owner and its transitive dependencies:
 /// 0 is eligible, 1 is explicitly quarantined, and 2 is unreadable.
 /// Guard JSON expansion so a damaged lookahead row cannot abort a valid page.
-/// The aggregate retains the invalid state even though expansion stops there.
+/// The aggregate retains invalid elements and missing hops even if expansion stops there.
 pub(crate) const CHAIN_SECURITY: &str = "(
     WITH RECURSIVE dependencies(id) AS (
         SELECT n.id
@@ -330,6 +334,11 @@ pub(crate) const CHAIN_SECURITY: &str = "(
              CASE WHEN json_valid(hop.chain_json)
                   THEN json_type(hop.chain_json) <> 'array' ELSE 1 END
             THEN 2
+        WHEN EXISTS (
+            SELECT 1 FROM json_each(hop.chain_json) link
+            LEFT JOIN nodes target ON target.id = link.value
+            WHERE link.type <> 'text' OR target.id IS NULL
+        ) THEN 2
         WHEN recovery.state = 'quarantined' THEN 1
         ELSE 0 END)
     FROM dependencies d

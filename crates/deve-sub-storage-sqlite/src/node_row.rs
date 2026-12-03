@@ -106,7 +106,7 @@ pub(crate) struct NodeRow {
     status: String,
     missing_from_source: i64,
     #[sqlx(default)]
-    security_quarantined: i64,
+    chain_security: i64,
     created_at: String,
     source_label: Option<String>,
     override_id: Option<String>,
@@ -146,6 +146,11 @@ impl NodeRow {
         &self,
         key: Option<&MasterKey>,
     ) -> Result<NodePoolEntry, SourceError> {
+        let security_quarantined = match self.chain_security {
+            0 => false,
+            1 => true,
+            _ => return Err(SourceError::Storage("invalid stored chain JSON".to_owned())),
+        };
         let node_id = NodeId::parse(&self.id).map_err(|e| SourceError::Storage(e.to_string()))?;
 
         let override_info = match &self.override_id {
@@ -258,7 +263,7 @@ impl NodeRow {
 
         // WHY: override_enabled=Some forces active/inactive; None keeps the
         // node's natural status (NODE-004).
-        let is_active = self.security_quarantined == 0
+        let is_active = !security_quarantined
             && !matches!(node.config, deve_sub_domain::ProtocolConfig::Unsupported(_))
             && self
                 .override_enabled
@@ -268,7 +273,7 @@ impl NodeRow {
             node,
             missing_from_source: self.missing_from_source != 0,
             is_active,
-            security_quarantined: self.security_quarantined != 0,
+            security_quarantined,
             revision: u64::try_from(self.revision)
                 .map_err(|_| SourceError::Storage("revision out of range".to_owned()))?,
             created_at: parse_ts(&self.created_at).map_err(SourceError::Storage)?,
@@ -306,11 +311,32 @@ pub(crate) const NODE_COLUMNS: &str = "n.id, n.display_name, n.protocol_kind, n.
      (SELECT json_group_array(json_object('id', t.id, 'name', t.name, 'color', t.color)) \
       FROM node_tags nt JOIN tags t ON t.id = nt.tag_id WHERE nt.node_id = n.id) AS tags_json";
 
-/// Correlated chain closure includes the owner and deduplicates cycles. It
-/// preserves stored chains while preventing a quarantined hop from bypassing
-/// the distribution boundary through an otherwise enabled parent.
-pub(crate) const SECURITY_BLOCKED: &str = "EXISTS(WITH RECURSIVE dependencies(id) AS (SELECT n.id UNION SELECT item.value FROM dependencies d JOIN nodes parent ON parent.id = d.id JOIN json_each(COALESCE(parent.chain_json, '[]')) item WHERE item.type = 'text') SELECT 1 FROM dependencies d JOIN node_security_recovery recovery ON recovery.node_id = d.id WHERE recovery.state = 'quarantined')";
+/// Chain eligibility includes the owner and its transitive dependencies:
+/// 0 is eligible, 1 is explicitly quarantined, and 2 is unreadable.
+/// Guard JSON expansion so a damaged lookahead row cannot abort a valid page.
+/// The aggregate retains the invalid state even though expansion stops there.
+pub(crate) const CHAIN_SECURITY: &str = "(
+    WITH RECURSIVE dependencies(id) AS (
+        SELECT n.id
+        UNION
+        SELECT item.value FROM dependencies d
+        JOIN nodes parent ON parent.id = d.id
+        JOIN json_each(CASE WHEN json_valid(parent.chain_json)
+                            THEN parent.chain_json ELSE '[]' END) item
+        WHERE item.type = 'text'
+    )
+    SELECT MAX(CASE
+        WHEN hop.chain_json IS NOT NULL AND
+             CASE WHEN json_valid(hop.chain_json)
+                  THEN json_type(hop.chain_json) <> 'array' ELSE 1 END
+            THEN 2
+        WHEN recovery.state = 'quarantined' THEN 1
+        ELSE 0 END)
+    FROM dependencies d
+    JOIN nodes hop ON hop.id = d.id
+    LEFT JOIN node_security_recovery recovery ON recovery.node_id = d.id
+)";
 
 pub(crate) fn qualified_node_columns() -> String {
-    format!("{NODE_COLUMNS}, {SECURITY_BLOCKED} AS security_quarantined")
+    format!("{NODE_COLUMNS}, {CHAIN_SECURITY} AS chain_security")
 }

@@ -916,6 +916,7 @@ cases:
         - "apps/server/tests/node_pool.rs::list_returns_imported_nodes"
         - "apps/server/tests/node_pool/pagination.rs::full_filtered_page_reports_only_matching_continuation"
         - "apps/server/tests/node_pool/pagination.rs::unreadable_node_fails_only_on_its_own_page"
+        - "apps/server/tests/node_pool/pagination.rs::invalid_chain_does_not_extend_an_active_page_or_break_earlier_diagnostics"
       status: pass
   - id: NODE-002
     title: 文件导入

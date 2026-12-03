@@ -4,7 +4,7 @@ use deve_sub_kernel::NodeId;
 use sqlx::{FromRow, QueryBuilder, Sqlite};
 
 use super::{SqliteNodePoolRepository, to_json};
-use crate::node_row::{NodeRow, SECURITY_BLOCKED, qualified_node_columns};
+use crate::node_row::{CHAIN_SECURITY, NodeRow, qualified_node_columns};
 
 const MAX_NODE_PAGE_SIZE: u32 = 10_000;
 
@@ -89,7 +89,7 @@ fn list_query(
         query.push(" AND n.missing_from_source = 0");
     }
     if !filter.include_inactive {
-        query.push(format!(" AND NOT ({SECURITY_BLOCKED})"));
+        query.push(format!(" AND {CHAIN_SECURITY} = 0"));
         query.push(
             " AND n.status != 'unsupported' AND COALESCE(o.enabled, n.status = 'active') = 1",
         );

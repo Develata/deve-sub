@@ -97,3 +97,62 @@ async fn unreadable_node_fails_only_on_its_own_page() {
         .expect("read unreadable row");
     assert_eq!(unreadable.status(), StatusCode::INTERNAL_SERVER_ERROR);
 }
+
+#[tokio::test]
+async fn invalid_chain_does_not_extend_an_active_page_or_break_earlier_diagnostics() {
+    let app = TestApp::new().await;
+    let router = app.router();
+    let cookie = setup_and_login(&router).await;
+    let ids = import_two_nodes(&router, &cookie).await;
+    let imported = router
+        .clone()
+        .oneshot(with_cookie(
+            post_json(
+                "/api/v1/nodes/import",
+                r#"{"source_type":"uri_list","content":"trojan://fixture@dependent.example:443#dependent"}"#,
+            ),
+            &cookie,
+        ))
+        .await
+        .expect("import dependent");
+    assert_eq!(imported.status(), StatusCode::OK);
+    let imported = body_to_json(imported).await;
+    let dependent = imported["outcomes"][0]["data"].as_str().expect("node ID");
+    let db_file = app._dir.path().join("test.db");
+    let pool = sqlx::sqlite::SqlitePool::connect(&format!("sqlite://{}", db_file.display()))
+        .await
+        .expect("fixture database");
+    sqlx::query("UPDATE nodes SET chain_json = ? WHERE id = ?")
+        .bind(serde_json::json!([ids[1]]).to_string())
+        .bind(dependent)
+        .execute(&pool)
+        .await
+        .expect("dependent chain");
+    sqlx::query("UPDATE nodes SET chain_json = '[invalid' WHERE id = ?")
+        .bind(&ids[1])
+        .execute(&pool)
+        .await
+        .expect("simulate a damaged chain");
+    pool.close().await;
+
+    let active = read_page(&router, &cookie, "limit=1").await;
+    assert_eq!(active.nodes.len(), 1);
+    assert_eq!(active.nodes[0].id, ids[0]);
+    assert_eq!(active.next_cursor, None);
+
+    let first = read_page(&router, &cookie, "limit=1&include_inactive=true").await;
+    assert_eq!(first.nodes.len(), 1);
+    assert_eq!(first.nodes[0].id, ids[0]);
+    assert_eq!(first.next_cursor.as_deref(), Some(ids[0].as_str()));
+    let failed = router
+        .oneshot(with_cookie(
+            get(&format!(
+                "/api/v1/nodes?limit=1&include_inactive=true&cursor={}",
+                ids[0]
+            )),
+            &cookie,
+        ))
+        .await
+        .expect("read damaged chain");
+    assert_eq!(failed.status(), StatusCode::INTERNAL_SERVER_ERROR);
+}

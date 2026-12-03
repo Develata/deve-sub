@@ -36,6 +36,8 @@ use deve_sub_storage_sqlite::{
 
 #[path = "subscription_management/integer_bounds.rs"]
 mod integer_bounds;
+#[path = "subscription_management/pagination.rs"]
+mod pagination;
 
 struct TestApp {
     state: deve_sub_server::AppState,

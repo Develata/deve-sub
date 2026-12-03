@@ -143,15 +143,14 @@ pub fn apply_custom_accent(color: &str) {
     if let Some(el) = window()
         .and_then(|w| w.document())
         .and_then(|d| d.document_element())
+        && let Ok(html) = el.dyn_into::<HtmlElement>()
     {
-        if let Some(html) = el.dyn_into::<HtmlElement>().ok() {
-            let style = html.style();
-            let _ = style.set_property("--color-accent", color);
-            let hover = format!("color-mix(in srgb, {color} 80%, white)");
-            let _ = style.set_property("--color-accent-hover", &hover);
-            let soft = format!("color-mix(in srgb, {color} 15%, white)");
-            let _ = style.set_property("--color-accent-soft", &soft);
-        }
+        let style = html.style();
+        let _ = style.set_property("--color-accent", color);
+        let hover = format!("color-mix(in srgb, {color} 80%, white)");
+        let _ = style.set_property("--color-accent-hover", &hover);
+        let soft = format!("color-mix(in srgb, {color} 15%, white)");
+        let _ = style.set_property("--color-accent-soft", &soft);
     }
     if let Some(storage) = window().and_then(|w| w.local_storage().ok()).flatten() {
         let _ = storage.set_item("custom-accent", color);
@@ -163,13 +162,12 @@ pub fn clear_custom_accent() {
     if let Some(el) = window()
         .and_then(|w| w.document())
         .and_then(|d| d.document_element())
+        && let Ok(html) = el.dyn_into::<HtmlElement>()
     {
-        if let Some(html) = el.dyn_into::<HtmlElement>().ok() {
-            let style = html.style();
-            let _ = style.remove_property("--color-accent");
-            let _ = style.remove_property("--color-accent-hover");
-            let _ = style.remove_property("--color-accent-soft");
-        }
+        let style = html.style();
+        let _ = style.remove_property("--color-accent");
+        let _ = style.remove_property("--color-accent-hover");
+        let _ = style.remove_property("--color-accent-soft");
     }
     if let Some(storage) = window().and_then(|w| w.local_storage().ok()).flatten() {
         let _ = storage.remove_item("custom-accent");

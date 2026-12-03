@@ -5,9 +5,11 @@
 //! in migration 0007. See ADR-0002 for the storage Port decision.
 
 use async_trait::async_trait;
+use deve_sub_domain::template::TemplatePage;
 use deve_sub_domain::{SubscriptionTemplate, TemplateError, TemplateRepository, TemplateVersion};
 use deve_sub_kernel::TemplateId;
 use sqlx::sqlite::SqlitePool;
+use sqlx::{FromRow, QueryBuilder, Sqlite};
 
 use crate::timestamp::{format_ts, parse_ts};
 
@@ -284,32 +286,42 @@ impl TemplateRepository for SqliteTemplateRepository {
         &self,
         cursor: Option<TemplateId>,
         limit: u32,
-    ) -> Result<Vec<SubscriptionTemplate>, TemplateError> {
-        let limit = limit.min(100) as i64;
-        let rows: Vec<TemplateRow> = match cursor {
-            Some(c) => {
-                sqlx::query_as(
-                    "SELECT id, name, description, active_version_id, active_version, created_at, updated_at \
-                     FROM templates WHERE id > ? ORDER BY id LIMIT ?",
-                )
-                .bind(c.to_string())
-                .bind(limit)
-                .fetch_all(&self.pool)
-                .await
-                .map_err(|e| TemplateError::Storage(e.to_string()))?
-            }
-            None => {
-                sqlx::query_as(
-                    "SELECT id, name, description, active_version_id, active_version, created_at, updated_at \
-                     FROM templates ORDER BY id LIMIT ?",
-                )
-                .bind(limit)
-                .fetch_all(&self.pool)
-                .await
-                .map_err(|e| TemplateError::Storage(e.to_string()))?
-            }
+    ) -> Result<TemplatePage, TemplateError> {
+        let limit = limit.min(100);
+        let mut query = QueryBuilder::<Sqlite>::new(
+            "SELECT id, name, description, active_version_id, active_version, created_at, updated_at FROM templates",
+        );
+        if let Some(cursor) = cursor {
+            query.push(" WHERE id > ").push_bind(cursor.to_string());
+        }
+        query
+            .push(" ORDER BY id LIMIT ")
+            .push_bind(i64::from(limit + 1));
+        let rows = query
+            .build()
+            .fetch_all(&self.pool)
+            .await
+            .map_err(|error| TemplateError::Storage(error.to_string()))?;
+        let page_len = limit as usize;
+        let has_more = rows.len() > page_len;
+        let templates = rows
+            .into_iter()
+            .take(page_len)
+            .map(|row| {
+                TemplateRow::from_row(&row)
+                    .map_err(|error| TemplateError::Storage(error.to_string()))?
+                    .to_domain()
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let next_cursor = if has_more {
+            templates.last().map(|template| template.id)
+        } else {
+            None
         };
-        rows.iter().map(|r| r.to_domain()).collect()
+        Ok(TemplatePage {
+            templates,
+            next_cursor,
+        })
     }
 
     async fn update(&self, template: &SubscriptionTemplate) -> Result<(), TemplateError> {

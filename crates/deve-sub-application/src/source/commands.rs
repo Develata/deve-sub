@@ -4,6 +4,7 @@
 //! not execute SQL directly. One API operation maps to one command. See
 //! `docs/plan/03-architecture.md` §"Lightweight CQRS".
 
+use deve_sub_domain::source::{NodePoolPage, SourcePage};
 use deve_sub_domain::{
     ImportResult, NodeFilter, NodePoolEntry, NodePoolRepository, ProtocolKind, Source, SourceError,
     SourceFilterRules, SourceRepository, SourceType,
@@ -177,9 +178,8 @@ pub async fn get_source(
 
 /// List sources with cursor pagination.
 ///
-/// Returns up to `limit` sources whose ULID is greater than `cursor` (or all
-/// if `cursor` is `None`). The caller derives the next cursor from the last
-/// element's ID.
+/// Returns a bounded page in ascending source ID order and a continuation
+/// cursor only if more rows follow.
 ///
 /// # Errors
 /// - [`SourceAppError::Source`] — storage error.
@@ -187,8 +187,10 @@ pub async fn list_sources(
     repo: &dyn SourceRepository,
     cursor: Option<SourceId>,
     limit: u32,
-) -> Result<Vec<Source>, SourceAppError> {
-    repo.list(cursor, limit).await.map_err(map_source_error)
+) -> Result<SourcePage, SourceAppError> {
+    repo.list_page(cursor, limit)
+        .await
+        .map_err(map_source_error)
 }
 
 pub use super::refresh::RefreshResult;
@@ -250,6 +252,20 @@ pub async fn list_nodes(
 ) -> Result<Vec<NodePoolEntry>, SourceAppError> {
     pool_repo
         .list_nodes(&params.to_filter(), params.cursor, params.limit)
+        .await
+        .map_err(map_source_error)
+}
+
+/// Read the requested node page and its continuation.
+///
+/// # Errors
+/// Returns a source error if loading the page fails.
+pub async fn list_node_page(
+    pool_repo: &dyn NodePoolRepository,
+    params: ListNodesParams,
+) -> Result<NodePoolPage, SourceAppError> {
+    pool_repo
+        .list_node_page(&params.to_filter(), params.cursor, params.limit)
         .await
         .map_err(map_source_error)
 }

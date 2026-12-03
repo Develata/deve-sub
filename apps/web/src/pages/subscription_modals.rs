@@ -2,8 +2,8 @@
 #![cfg(target_family = "wasm")]
 use crate::i18n::{Language, t};
 use crate::pages::modal_dialog::ModalDialog;
+use crate::pages::subscription_template_picker::SubscriptionTemplatePicker;
 use crate::pages::subscription_types::{Modal, PROFILES};
-use crate::pages::template_types::TemplateDto;
 use crate::pages::util::copy_to_clipboard;
 use dioxus::prelude::*;
 
@@ -11,7 +11,6 @@ use dioxus::prelude::*;
 pub struct SubscriptionModalsProps {
     lang: Signal<Language>,
     modal: Signal<Modal>,
-    templates: Signal<Vec<TemplateDto>>,
     f_name: Signal<String>,
     f_slug: Signal<String>,
     f_template: Signal<String>,
@@ -26,10 +25,13 @@ pub struct SubscriptionModalsProps {
     on_submit: EventHandler<()>,
 }
 
+#[component]
 pub fn SubscriptionModals(mut props: SubscriptionModalsProps) -> Element {
     let l = *props.lang.read();
     let state = props.modal.read().clone();
     let is_edit = matches!(state, Modal::Edit(_));
+    let can_submit = !*props.saving.read()
+        && (!matches!(state, Modal::Create) || !props.f_template.read().is_empty());
     let title = match &state {
         Modal::None => return rsx! {},
         Modal::Create => t(l, "subs.add"),
@@ -43,7 +45,7 @@ pub fn SubscriptionModals(mut props: SubscriptionModalsProps) -> Element {
     rsx! {
         ModalDialog { title, busy: *props.saving.read(), on_close: props.on_close,
             if matches!(state, Modal::Create | Modal::Edit(_)) {
-                form { onsubmit: move |e| { e.prevent_default(); props.on_submit.call(()); },
+                form { onsubmit: move |e| { e.prevent_default(); if can_submit { props.on_submit.call(()); } },
                     fieldset { disabled: *props.saving.read(), class: "mt-4 min-w-0 space-y-4",
                         div {
                             label { r#for: "subscription-name", class: "block text-sm font-medium", {t(l, "subs.name")} }
@@ -56,13 +58,7 @@ pub fn SubscriptionModals(mut props: SubscriptionModalsProps) -> Element {
                                 value: "{props.f_slug}", oninput: move |e| props.f_slug.set(e.value()) }
                         }
                         if !is_edit {
-                            div {
-                                label { r#for: "subscription-template", class: "block text-sm font-medium", {t(l, "subs.template")} }
-                                if props.templates.read().is_empty() { p { class: "mt-1 text-sm text-red-700 dark:text-red-300", {t(l, "subs.no_template")} } }
-                                else { select { id: "subscription-template", class: "source-input", value: "{props.f_template}", onchange: move |e| props.f_template.set(e.value()),
-                                    for tmpl in props.templates.read().iter() { option { value: "{tmpl.id}", "{tmpl.name}" } }
-                                } }
-                            }
+                            SubscriptionTemplatePicker { lang: props.lang, selected: props.f_template }
                         }
                         div {
                             label { r#for: "subscription-profile", class: "block text-sm font-medium", {t(l, "subs.profile")} }
@@ -89,7 +85,7 @@ pub fn SubscriptionModals(mut props: SubscriptionModalsProps) -> Element {
                     ModalFeedback { lang: l, busy: *props.saving.read(), error: props.form_error.read().clone() }
                     div { class: "mt-6 flex justify-end gap-2",
                         button { r#type: "button", class: "ui-button", disabled: *props.saving.read(), onclick: move |_| props.on_close.call(()), {t(l, "common.cancel")} }
-                        button { r#type: "submit", class: "ui-button ui-button-accent", disabled: *props.saving.read(), {t(l, "common.save")} }
+                        button { r#type: "submit", class: "ui-button ui-button-accent", disabled: !can_submit, {t(l, "common.save")} }
                     }
                 }
             } else if let Modal::TokenDisplay(url) = &state {

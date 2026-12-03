@@ -442,6 +442,22 @@ node selection is dynamic; created links must return subscription content.
 Records beyond the first list page and all template choices remain reachable.
 This management proof is distinct from OUT-008 conditional ETag delivery.
 
+After a successful mutation that changes the list, the Web page refreshes from
+the first page. Only the active list request may update rows and pagination.
+A first-page read failure offers a retry that reloads the list. A later-page
+failure keeps the displayed rows and retries with the same cursor.
+When a successful edit, short-code regeneration, or deletion removes the
+dialog's opener, the labelled results region takes focus if the page has
+no focused control. A first-page retry keeps focus on that region while its
+contents reload. Tab advances to the first available action in the region.
+
+The create form requests template pages when it opens and publishes choices
+after every page has loaded under one deadline. The first available template
+becomes the default. Loading, an empty catalog, and a failed read have distinct
+feedback. Submission requires a loaded template selection. A retry starts at
+the first page and preserves the other form fields. Closing the form discards
+its pending load before it can affect a new draft.
+
 Subscription rows keep Copy and Edit directly visible. A keyboard-operable
 More actions disclosure exposes the existing temporary-link, short-code
 regeneration, token-rotation and delete actions. Narrow layouts stack record

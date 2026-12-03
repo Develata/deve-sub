@@ -94,7 +94,10 @@ cache keys alone.
 
 Browser invocations own their ports, temporary databases/keys, identities,
 fixtures, child processes and logs. Setup and teardown use the same run-local
-configuration; partial setup failure stops the children already started.
+configuration. A failed server start reaps its child and removes its temporary
+state before returning the error, while keeping the startup log. The invocation
+still owns any healthy siblings and stops them if its setup fails. Concurrent
+teardowns wait for the same child cleanup.
 Legacy UI workers within one invocation remain serial while they share seeded
 state. The functional matrix uses a separate fully-parallel Playwright config:
 each test owns a server, database, key, session and fixtures. Four workers are
@@ -104,6 +107,8 @@ Every request, startup, test and teardown has a finite deadline. Failure
 artifacts include the stable case ID and isolated server log. Retries are off;
 failures cannot be hidden by automatic reruns. The case-to-feature mapping
 lives in docs/acceptance/functional-matrix.md and binds existing acceptance IDs.
+The 10,000-node table case gives its bulk API seed a request-specific deadline
+inside a named setup step. The page assertions use the normal browser deadlines.
 Failure reports preserve logs and browser diagnostics without uploading DBs,
 master keys or persisted storageState files. Browser traces can contain this
 invocation's disposable synthetic login/session metadata; the fixture database
@@ -143,3 +148,8 @@ The Web job also regenerates the committed Tailwind CSS using the pinned
 a committed build input so native/Docker release builds do not require Node.
 After Rust class names or input.css change, run `npm ci --prefix apps/web` and
 `npm run --prefix apps/web build:css` before building WASM.
+
+The Web job runs strict Clippy for `wasm32-unknown-unknown` with the release
+frontend feature before building the artifact. Inventory requires the
+unconditional command with warnings denied. The native Clippy job covers the
+host workspace.

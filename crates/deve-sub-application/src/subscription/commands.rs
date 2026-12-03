@@ -12,6 +12,7 @@
 //! and never appears in logs. See `docs/plan/00-engineering-constitution.md`
 //! §"Data and security".
 
+use deve_sub_domain::subscription::SubscriptionPage;
 use deve_sub_domain::{
     ShortCode, ShortCodeRepository, Subscription, SubscriptionRepository, SubscriptionToken,
     SubscriptionTokenRepository, TempLink, TempLinkRepository,
@@ -309,7 +310,7 @@ pub async fn list_subscriptions(
     owner_id: UserId,
     cursor: Option<SubscriptionId>,
     limit: Option<u32>,
-) -> Result<Vec<Subscription>, SubscriptionAppError> {
+) -> Result<SubscriptionPage, SubscriptionAppError> {
     let limit = limit.unwrap_or(DEFAULT_LIST_LIMIT);
     sub_repo
         .list(owner_id, cursor, limit)

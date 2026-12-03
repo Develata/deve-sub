@@ -108,12 +108,26 @@ the group names and types in the error message. Cache keys
 include a generation semantics version; old active/fallback entries whose keys
 do not match current semantics are unavailable until valid regeneration.
 
+### Template and subscription listing (M5/M6)
+
+Both lists use ascending IDs and an exclusive cursor. The API returns the
+current page's last ID as continuation only when the same SQLite read finds
+another row. The subscription read applies the current owner to the entire
+selection. The repos decode only the rows returned for the requested page.
+
 ### Short-code replacement boundary (M6)
 
 `ShortCodeRepository::replace` receives the new credential and replaces its
 subscription's current short code atomically. It never trusts an old ID read by
 the caller. Concurrent replacements preserve exactly one current credential;
 failed writes preserve the previous credential and reference.
+
+### Node list pagination (M4)
+
+The API reads up to 10,000 nodes in ascending ID order after the exclusive
+cursor. It returns the last ID of the current page as continuation only
+when the same read finds another matching node. The adapter decodes and
+decrypts only the returned entries.
 
 ### Source refresh cancellation boundary (M4)
 
@@ -132,6 +146,10 @@ grace/abort fallback still applies to workers that cannot finish normally.
 
 ### Probe history boundary (M7)
 
+Cancelling an active run drops in-flight probe work and skips queued probes.
+Both have `skipped=true` with no RTT or network error recorded. Measurements
+already returned by the adapter remain eligible for latency history.
+
 Probe results mark nodes absent at initial lookup as `skipped=true` with no RTT
 or fabricated network error. `LatencyRecordRepository::batch_create` atomically
 stores measurements for nodes still present at the write boundary, omitting
@@ -147,6 +165,13 @@ active duplicates and reactivations in its write transaction. Remote reconcile
 cannot withdraw that contribution or replace manual overrides/tags. The storage
 adapter uses the existing persisted node label for independent provenance and
 live bindings for remote labels.
+
+### Source listing boundary (M4)
+
+`SourceRepository::list_page` reads sources in ascending ID order after the
+exclusive cursor. Page size is bounded to 1–100. A continuation contains the
+last returned ID only when the same read finds a later row. The adapter decodes
+and decrypts only sources in the requested page.
 
 ### Source cache invalidation (M4/M5)
 

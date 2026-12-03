@@ -3,7 +3,7 @@ import { test, expect } from '../fixtures/auth';
 test('UI-009 (mobile): can view subscriptions, refresh sources, and copy links', async ({ authedPage: page }, testInfo) => {
   await expect(page.locator('main')).toBeVisible({ timeout: 10000 });
 
-  const hamburger = page.locator('button[aria-label="Menu"]');
+  const hamburger = page.getByRole('button', { name: /^(菜单|Menu)$/ });
   const mobile = (page.viewportSize()?.width ?? 1280) < 768;
   if (mobile) {
     await expect(hamburger).toBeVisible();

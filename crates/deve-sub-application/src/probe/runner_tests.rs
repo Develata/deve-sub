@@ -16,6 +16,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use async_trait::async_trait;
+use tokio_util::sync::CancellationToken;
 
 use deve_sub_domain::NodeChainEntry;
 use deve_sub_domain::source::SourceError;
@@ -128,6 +129,14 @@ impl NodePoolRepository for StubPool {
     ) -> Result<Vec<NodePoolEntry>, SourceError> {
         unimplemented!()
     }
+    async fn list_node_page(
+        &self,
+        _filter: &deve_sub_domain::source::NodeFilter,
+        _cursor: Option<NodeId>,
+        _limit: u32,
+    ) -> Result<deve_sub_domain::source::NodePoolPage, SourceError> {
+        unimplemented!("not needed for these tests")
+    }
     async fn get_node(&self, id: NodeId) -> Result<Option<NodePoolEntry>, SourceError> {
         Ok(Some(NodePoolEntry {
             node: make_test_node(id),
@@ -176,16 +185,15 @@ impl NodePoolRepository for StubPool {
 // ---------------------------------------------------------------------------
 
 struct StubRunRepo {
-    /// When true, the next `update_status` call returns a Storage error.
-    fail_on_running: std::sync::Mutex<bool>,
+    running_error: std::sync::Mutex<Option<ProbeError>>,
     /// Records every status transition.
     transitions: std::sync::Mutex<Vec<ProbeRunStatus>>,
 }
 
 impl StubRunRepo {
-    fn new() -> Self {
+    fn new(running_error: Option<ProbeError>) -> Self {
         Self {
-            fail_on_running: std::sync::Mutex::new(false),
+            running_error: std::sync::Mutex::new(running_error),
             transitions: std::sync::Mutex::new(Vec::new()),
         }
     }
@@ -217,12 +225,14 @@ impl ProbeRunRepository for StubRunRepo {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .push(status);
-        let fail = *self
-            .fail_on_running
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        if fail && status == ProbeRunStatus::Running {
-            return Err(ProbeError::Storage("injected failure".to_owned()));
+        if status == ProbeRunStatus::Running
+            && let Some(error) = self
+                .running_error
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .take()
+        {
+            return Err(error);
         }
         Ok(())
     }
@@ -283,12 +293,9 @@ impl LatencyRecordRepository for StubLatencyRepo {
 
 #[tokio::test]
 async fn failure_injection_writes_failed_status() {
-    let run_repo = Arc::new(StubRunRepo::new());
-    // Inject a storage failure when the runner tries to write `Running`.
-    *run_repo
-        .fail_on_running
-        .lock()
-        .unwrap_or_else(|e| e.into_inner()) = true;
+    let run_repo = Arc::new(StubRunRepo::new(Some(ProbeError::Storage(
+        "injected failure".to_owned(),
+    ))));
 
     let batch_calls = Arc::new(AtomicUsize::new(0));
     let records_inserted = Arc::new(AtomicUsize::new(0));
@@ -307,7 +314,6 @@ async fn failure_injection_writes_failed_status() {
         latency_repo: latency_repo as Arc<dyn LatencyRecordRepository>,
     };
 
-    let cancelled = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let node_ids: Vec<NodeId> = (0..5).map(|_| NodeId::new()).collect();
 
     let result = execute_probe_run(
@@ -315,7 +321,7 @@ async fn failure_injection_writes_failed_status() {
         node_ids,
         ProbeType::TcpConnect,
         deps,
-        cancelled,
+        CancellationToken::new(),
         RunnerConfig::default(),
     )
     .await;
@@ -329,6 +335,40 @@ async fn failure_injection_writes_failed_status() {
         transitions.contains(&ProbeRunStatus::Failed),
         "Failed status must be written after error; got {transitions:?}"
     );
+}
+
+#[tokio::test]
+async fn terminal_transition_prevents_probe_and_history_write() {
+    let run_repo = Arc::new(StubRunRepo::new(Some(ProbeError::RunAlreadyTerminal)));
+    let max_concurrent = Arc::new(AtomicUsize::new(0));
+    let batch_calls = Arc::new(AtomicUsize::new(0));
+    let deps = RunnerDeps {
+        probe: Arc::new(CountingProbe::new(
+            Arc::clone(&max_concurrent),
+            Arc::new(AtomicUsize::new(0)),
+        )),
+        pool_repo: Arc::new(StubPool),
+        run_repo: run_repo.clone(),
+        latency_repo: Arc::new(StubLatencyRepo {
+            batch_create_calls: Arc::clone(&batch_calls),
+            records_inserted: Arc::new(AtomicUsize::new(0)),
+        }),
+    };
+
+    execute_probe_run(
+        ProbeRunId::new(),
+        vec![NodeId::new()],
+        ProbeType::TcpConnect,
+        deps,
+        CancellationToken::new(),
+        RunnerConfig::default(),
+    )
+    .await
+    .expect("the terminal status already committed");
+
+    assert_eq!(max_concurrent.load(Ordering::SeqCst), 0);
+    assert_eq!(batch_calls.load(Ordering::SeqCst), 0);
+    assert_eq!(run_repo.transitions(), [ProbeRunStatus::Running]);
 }
 
 // ---------------------------------------------------------------------------
@@ -362,11 +402,10 @@ async fn ten_thousand_nodes_bounded_concurrency() {
     let deps = RunnerDeps {
         probe,
         pool_repo: Arc::new(StubPool),
-        run_repo: Arc::new(StubRunRepo::new()) as Arc<dyn ProbeRunRepository>,
+        run_repo: Arc::new(StubRunRepo::new(None)) as Arc<dyn ProbeRunRepository>,
         latency_repo: latency_repo as Arc<dyn LatencyRecordRepository>,
     };
 
-    let cancelled = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let node_ids: Vec<NodeId> = (0..10_000).map(|_| NodeId::new()).collect();
 
     let result = execute_probe_run(
@@ -374,7 +413,7 @@ async fn ten_thousand_nodes_bounded_concurrency() {
         node_ids,
         ProbeType::TcpConnect,
         deps,
-        cancelled,
+        CancellationToken::new(),
         config,
     )
     .await;

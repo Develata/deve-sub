@@ -10,10 +10,12 @@
 //! master key is required to read or write sensitive data.
 
 mod config_update;
+mod page;
 
 use std::sync::Arc;
 
 use async_trait::async_trait;
+use deve_sub_domain::source::SourcePage;
 use deve_sub_domain::{Source, SourceConfigUpdate, SourceError, SourceRepository, SourceType};
 use deve_sub_kernel::{SourceId, SourceRefreshJobId};
 use deve_sub_security::{MasterKey, envelope};
@@ -234,31 +236,15 @@ impl SourceRepository for SqliteSourceRepository {
     }
 
     async fn list(&self, cursor: Option<SourceId>, limit: u32) -> Result<Vec<Source>, SourceError> {
-        // WHY: cap at 100 to prevent unbounded result sets from a malicious
-        // or accidental large `limit` query parameter.
-        let limit = limit.min(100) as i64;
-        let rows: Vec<SourceRow> = match cursor {
-            Some(c) => {
-                let sql = format!(
-                    "SELECT {SOURCE_COLUMNS} FROM sources WHERE id > ? ORDER BY id LIMIT ?"
-                );
-                sqlx::query_as(sqlx::AssertSqlSafe(sql.as_str()))
-                    .bind(c.to_string())
-                    .bind(limit)
-                    .fetch_all(&self.pool)
-                    .await
-                    .map_err(|e| SourceError::Storage(e.to_string()))?
-            }
-            None => {
-                let sql = format!("SELECT {SOURCE_COLUMNS} FROM sources ORDER BY id LIMIT ?");
-                sqlx::query_as(sqlx::AssertSqlSafe(sql.as_str()))
-                    .bind(limit)
-                    .fetch_all(&self.pool)
-                    .await
-                    .map_err(|e| SourceError::Storage(e.to_string()))?
-            }
-        };
-        rows.iter().map(|r| r.to_domain(self)).collect()
+        self.read_list(cursor, limit).await
+    }
+
+    async fn list_page(
+        &self,
+        cursor: Option<SourceId>,
+        limit: u32,
+    ) -> Result<SourcePage, SourceError> {
+        self.read_page(cursor, limit).await
     }
 
     async fn update(&self, source: &Source) -> Result<(), SourceError> {

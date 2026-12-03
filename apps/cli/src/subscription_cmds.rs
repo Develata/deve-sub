@@ -272,7 +272,8 @@ pub async fn subscription_list(args: SubscriptionListArgs) -> Result<()> {
         Some(args.limit),
     )
     .await
-    .context("list failed")?;
+    .context("list failed")?
+    .subscriptions;
 
     if subs.is_empty() {
         println!("No subscriptions found.");

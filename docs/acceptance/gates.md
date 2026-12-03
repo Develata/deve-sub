@@ -29,6 +29,7 @@ cells, and current pinned-core checks after resolving the earlier four blockers.
 ```bash
 cargo fmt --all -- --check
 cargo clippy --locked --all-targets --all-features -- -D warnings
+cargo clippy --locked -p deve-sub-web --target wasm32-unknown-unknown --features frontend --bin deve-sub-web -- -D warnings
 cargo test --locked --all-targets --all-features
 cargo test --locked --all-features --doc
 ```

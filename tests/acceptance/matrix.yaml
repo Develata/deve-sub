@@ -109,11 +109,12 @@ cases:
     dimensions: []
     preconditions: []
     steps: []
-    assertions: ["滚动、筛选和选择不明显卡顿"]
+    assertions: ["滚动、筛选和选择不明显卡顿", "10,000 条为末页时结束分页，第 10,001 条可继续加载"]
     fixtures: []
     evidence:
       tests:
         - "tests/e2e/specs/ui-008-10k-nodes.spec.ts::UI-008"
+        - "tests/e2e/functional/node-table.ui.spec.ts::FUNC-NODE-TABLE"
         - "tests/e2e/functional/node-projection.ui.spec.ts::FUNC-NODE-PROJECTION-SELECT-NOW"
       status: pass
   - id: UI-009
@@ -123,7 +124,9 @@ cases:
     dimensions: []
     preconditions: []
     steps: []
-    assertions: ["能查看订阅、刷新源和复制链接"]
+    assertions:
+      - 能查看订阅、刷新源和复制链接
+      - 菜单触控目标至少为 44 × 44 px，触摸滚动抽屉时正文保持原位
     fixtures: []
     evidence:
       tests:
@@ -135,6 +138,7 @@ cases:
         - "tests/e2e/functional/categories.ui.spec.ts::FUNC-CATEGORY-LAYOUT"
         - "tests/e2e/functional/lifecycle.ui.spec.ts::FUNC-REQUEST-TIMEOUT"
         - "tests/e2e/specs/ui-009-mobile.spec.ts::UI-009"
+        - "tests/e2e/specs/ui-010-mobile-navigation.spec.ts::UI-010"
         - "tests/e2e/functional/import.ui.spec.ts::FUNC-IMPORT-LAYOUT"
       status: pass
   - id: UI-010
@@ -144,7 +148,13 @@ cases:
     dimensions: []
     preconditions: []
     steps: []
-    assertions: ["导航、表格和对话框可使用键盘"]
+    assertions:
+      - 导航、表格和对话框可使用键盘
+      - 矮屏抽屉的退出操作可达，中间导航独立滚动，关闭后保留正文滚动位置
+      - 抽屉打开时焦点留在导航内，退出或跨断点时恢复可用的背景与焦点
+      - 点按抽屉的非交互区域后，Tab 仍在抽屉内循环，Escape 可关闭并恢复菜单焦点
+      - 深滚动跨断点时保持正文位置，退出请求完成前不会重复提交
+      - 菜单的可访问名称与文档语言同步，未能确认退出时保留当前页并可重试
     fixtures: []
     evidence:
       tests:
@@ -154,6 +164,7 @@ cases:
         - "tests/e2e/functional/source-form.ui.spec.ts::FUNC-SOURCE-DELETE"
         - "tests/e2e/functional/source-form.ui.spec.ts::FUNC-SOURCE-FORM"
         - "tests/e2e/specs/ui-010-keyboard-nav.spec.ts::UI-010"
+        - "tests/e2e/specs/ui-010-mobile-navigation.spec.ts::UI-010"
         - "tests/e2e/functional/import.ui.spec.ts::FUNC-IMPORT-RETURN"
       status: pass
   - id: AUTH-001
@@ -337,7 +348,9 @@ cases:
     dimensions: []
     preconditions: []
     steps: []
-    assertions: ["保存并脱敏显示凭据"]
+    assertions:
+      - 保存并脱敏显示凭据
+      - 按来源 ULID 升序分页，固定数据集跨页无重复和遗漏，填满末页时也结束分页
     fixtures: []
     evidence:
       tests:
@@ -353,6 +366,9 @@ cases:
         - "apps/server/tests/source_management.rs::admin_can_create_source"
         - "apps/server/tests/source_management.rs::admin_can_get_source_by_id"
         - "apps/server/tests/source_management.rs::admin_can_list_sources"
+        - "apps/server/tests/source_management.rs::pagination_second_page"
+        - "apps/server/tests/source_management/pagination.rs::src001_full_page_has_cursor_only_with_remaining_sources"
+        - "apps/server/tests/source_management/pagination.rs::src001_later_unreadable_source_does_not_hide_current_page"
         - "apps/server/tests/source_management.rs::admin_can_update_source"
         - "apps/server/tests/source_management.rs::admin_can_delete_source"
         - "apps/server/tests/source_management.rs::defaults_applied"
@@ -882,7 +898,7 @@ cases:
     dimensions: []
     preconditions: []
     steps: []
-    assertions: ["成功、失败和重复分别统计"]
+    assertions: ["成功、失败和重复分别统计", "节点分页仅在筛选后仍有记录时返回下一页游标"]
     fixtures: []
     evidence:
       tests:
@@ -898,6 +914,8 @@ cases:
         - "tests/e2e/functional/import.ui.spec.ts::FUNC-IMPORT-PENDING"
         - "apps/server/tests/node_pool.rs::import_unparseable_returns_400"
         - "apps/server/tests/node_pool.rs::list_returns_imported_nodes"
+        - "apps/server/tests/node_pool/pagination.rs::full_filtered_page_reports_only_matching_continuation"
+        - "apps/server/tests/node_pool/pagination.rs::unreadable_node_fails_only_on_its_own_page"
       status: pass
   - id: NODE-002
     title: 文件导入
@@ -1140,11 +1158,11 @@ cases:
     dimensions: []
     preconditions: []
     steps: []
-    assertions: ["未完成任务被取消"]
+    assertions: ["进行中的探测被中止，排队探测不启动，已完成的测速保留在历史中"]
     fixtures: []
     evidence:
       tests:
-        - "apps/server/tests/probes.rs::batch_cancel_probe_run_aborts_inflight_and_skips_pending"
+        - "apps/server/tests/probes/cancellation.rs::batch_cancel_probe_run_aborts_inflight_and_skips_pending"
       status: pass
   - id: NODE-017
     title: 链式代理
@@ -1185,7 +1203,7 @@ cases:
     dimensions: []
     preconditions: []
     steps: []
-    assertions: ["Schema 验证通过"]
+    assertions: ["Schema 验证通过", "填满模板末页时结束分页"]
     fixtures: []
     evidence:
       tests:
@@ -1193,6 +1211,7 @@ cases:
         - "tests/e2e/functional/templates.ui.spec.ts::FUNC-CLASH-EDITOR"
         - "tests/e2e/functional/lifecycle.ui.spec.ts::FUNC-PAGINATION"
         - "apps/server/tests/template_management.rs::gen001_template_crud_roundtrip"
+        - "apps/server/tests/subscription_management/pagination.rs::gen001_full_template_page_ends_when_no_template_remains"
       status: pass
   - id: GEN-002
     title: 非法模板
@@ -2520,8 +2539,8 @@ cases:
     layer: E2E
     dimensions: [desktop, mobile, pagination]
     preconditions: ["隔离数据库、管理员、合成节点与模板"]
-    steps: ["Web表单使用默认选择创建订阅", "获取生成链接", "加载第51条订阅及模板选项"]
-    assertions: ["创建成功且返回内容可获取", "后续订阅记录与模板选择可达", "额度仅空白表示不限，正整数不超过i64最大值，非法输入不丢失草稿或改写旧值"]
+    steps: ["Web表单使用默认选择创建订阅", "获取生成链接", "加载第51条订阅", "按页加载100或101个模板选项"]
+    assertions: ["创建成功且返回内容可获取", "订阅游标只计算当前账号的记录，满末页结束分页", "旧分页响应不能影响刷新后的列表或后续请求，列表读取失败可重试且无需重复保存", "成功操作移除原按钮时，列表区域承接焦点，键盘可继续重试或操作列表", "新建表单在模板完整加载后才可提交，失败重试保留草稿，关闭隔离迟到结果", "额度仅空白表示不限，正整数不超过i64最大值，非法输入不丢失草稿或改写旧值"]
     fixtures: ["tests/e2e/functional/fixture.ts"]
     evidence:
       tests:
@@ -2529,7 +2548,13 @@ cases:
         - "tests/e2e/functional/subscription-actions.ui.spec.ts::FUNC-SUB-DIALOG"
         - "tests/e2e/functional/subscription-focus.ui.spec.ts::FUNC-SUB-COMPLETION"
         - "apps/server/tests/subscription_management/integer_bounds.rs::out016_integer_bounds_reject_overflow_without_mutation"
+        - "apps/server/tests/subscription_management/pagination.rs::out016_subscription_cursor_counts_only_the_current_owner"
         - "tests/e2e/functional/subscription-forms.ui.spec.ts"
         - "tests/e2e/functional/organization.ui.spec.ts::FUNC-SUB-CREATE"
+        - "tests/e2e/functional/subscription-template-catalog.ui.spec.ts::FUNC-SUB-TEMPLATE-EMPTY"
+        - "tests/e2e/functional/subscription-template-catalog.ui.spec.ts::FUNC-SUB-TEMPLATE-RETRY"
+        - "tests/e2e/functional/subscription-template-catalog.ui.spec.ts::FUNC-SUB-TEMPLATE-REOPEN"
+        - "tests/e2e/functional/subscription-list-lifecycle.ui.spec.ts::FUNC-SUB-LIST-STALE"
+        - "tests/e2e/functional/subscription-list-lifecycle.ui.spec.ts::FUNC-SUB-LIST-RETRY"
         - "tests/e2e/functional/lifecycle.ui.spec.ts::FUNC-PAGINATION"
       status: pass

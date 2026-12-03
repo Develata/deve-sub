@@ -4,17 +4,17 @@
 #![cfg(target_family = "wasm")]
 
 use dioxus::prelude::*;
+use wasm_bindgen::JsCast;
 
 use crate::i18n::{Language, t};
+use crate::pages::subscription_list::{self, ListStatus, use_subscription_list};
 use crate::pages::subscription_modals::SubscriptionModals;
 use crate::pages::subscription_row::SubscriptionRow;
 use crate::pages::subscription_types::{
     CreateSubscriptionRequest, CreateTempLinkRequest, CreateTempLinkResponse,
-    GetSubscriptionResponse, ListSubscriptionsResponse, Modal, RotateTokenRequest,
-    ShortCodeResponse, SubscriptionDto, SubscriptionResponse, TokenRotationResponse,
-    UpdateSubscriptionRequest,
+    GetSubscriptionResponse, Modal, RotateTokenRequest, ShortCodeResponse, SubscriptionDto,
+    SubscriptionResponse, TokenRotationResponse, UpdateSubscriptionRequest,
 };
-use crate::pages::template_types::{ListTemplatesResponse, TemplateDto};
 use crate::pages::util::copy_to_clipboard;
 
 #[derive(Props, Clone, PartialEq)]
@@ -22,22 +22,36 @@ pub struct SubscriptionsProps {
     lang: Signal<Language>,
 }
 
+#[component]
 pub fn SubscriptionsPage(props: SubscriptionsProps) -> Element {
     let l = *props.lang.read();
-    let mut subs = use_signal(Vec::<SubscriptionDto>::new);
-    let mut templates = use_signal(Vec::<TemplateDto>::new);
-    let mut next_cursor = use_signal(|| None::<String>);
-    let mut page_busy = use_signal(|| false);
-    let mut list_revision = use_signal(|| 0_u64);
-    let mut page_error = use_signal(String::new);
-    let mut loading = use_signal(|| true);
-    let mut error = use_signal(|| String::new());
-    let mut copied_id = use_signal(|| String::new());
+    let list = use_subscription_list();
+    let mut results_element = use_signal(|| None::<web_sys::HtmlElement>);
+    let mut restore_results_focus = use_signal(|| false);
+    use_effect(move || {
+        if !restore_results_focus() {
+            return;
+        }
+        restore_results_focus.set(false);
+        // The dialog's opener may disappear in the same DOM update. Only
+        // recover focus when the browser has no remaining focused control.
+        if let Some(region) = results_element.peek().as_ref()
+            && let Some(document) = region.owner_document()
+            && document.active_element().is_none_or(|active| {
+                document
+                    .body()
+                    .is_some_and(|body| active.is_same_node(Some(&body)))
+            })
+        {
+            let _ = region.focus();
+        }
+    });
+    let mut copied_id = use_signal(String::new);
     let mut action_error = use_signal(String::new);
     let mut modal = use_signal(|| Modal::None);
-    let mut form_error = use_signal(|| String::new());
+    let mut form_error = use_signal(String::new);
     let mut saving = use_signal(|| false);
-    let mut info_msg = use_signal(|| String::new());
+    let mut info_msg = use_signal(String::new);
 
     let mut f_name = use_signal(String::new);
     let mut f_slug = use_signal(String::new);
@@ -49,82 +63,13 @@ pub fn SubscriptionsPage(props: SubscriptionsProps) -> Element {
     let mut f_node_sel = use_signal(|| serde_json::json!({"mode": "dynamic"}));
     let mut f_temp_expiry = use_signal(String::new);
 
-    let mut fetch_subs = move || {
-        *list_revision.write() += 1;
-        let revision = *list_revision.read();
-        spawn(async move {
-            loading.set(true);
-            let result = crate::api::get::<ListSubscriptionsResponse>("/subscriptions").await;
-            if revision != *list_revision.read() {
-                return;
-            }
-            match result {
-                Ok(resp) => {
-                    next_cursor.set(resp.next_cursor);
-                    subs.set(resp.subscriptions);
-                    error.set(String::new());
-                }
-                Err(e) => error.set(e.message),
-            }
-            loading.set(false);
-        });
+    let mut refresh_after_close = move || {
+        modal.set(Modal::None);
+        restore_results_focus.set(true);
+        subscription_list::refresh(list);
     };
 
-    let load_more = move |_| {
-        if *page_busy.read() || *loading.read() {
-            return;
-        }
-        let Some(cursor) = next_cursor.read().clone() else {
-            return;
-        };
-        let revision = *list_revision.read();
-        page_busy.set(true);
-        page_error.set(String::new());
-        spawn(async move {
-            match crate::api::get::<ListSubscriptionsResponse>(&format!(
-                "/subscriptions?cursor={cursor}"
-            ))
-            .await
-            {
-                Ok(resp) if revision == *list_revision.read() => {
-                    next_cursor.set(resp.next_cursor);
-                    subs.write().extend(resp.subscriptions);
-                }
-                Ok(_) => {}
-                Err(e) if revision == *list_revision.read() => page_error.set(e.message),
-                Err(_) => {}
-            }
-            page_busy.set(false);
-        });
-    };
-
-    use_future(move || async move {
-        fetch_subs();
-        let mut path = "/templates?limit=100".to_string();
-        let deadline = js_sys::Date::now() + 30_000.0;
-        let mut seen = std::collections::HashSet::new();
-        loop {
-            if js_sys::Date::now() >= deadline || !seen.insert(path.clone()) {
-                action_error.set(t(l, "subs.templates_incomplete").into());
-                break;
-            }
-            match crate::api::get::<ListTemplatesResponse>(&path).await {
-                Ok(resp) => {
-                    templates.write().extend(resp.templates);
-                    match resp.next_cursor {
-                        Some(cursor) => path = format!("/templates?limit=100&cursor={cursor}"),
-                        None => break,
-                    }
-                }
-                Err(e) => {
-                    action_error.set(e.message);
-                    break;
-                }
-            }
-        }
-    });
-
-    let mut copy_link = move |id: String| {
+    let copy_link = move |id: String| {
         action_error.set(String::new());
         copied_id.set(String::new());
         spawn(async move {
@@ -155,13 +100,7 @@ pub fn SubscriptionsPage(props: SubscriptionsProps) -> Element {
         }
         f_name.set(String::new());
         f_slug.set(String::new());
-        f_template.set(
-            templates
-                .read()
-                .first()
-                .map(|t| t.id.clone())
-                .unwrap_or_default(),
-        );
+        f_template.set(String::new());
         f_profile.set("mihomo".to_string());
         f_traffic.set(String::new());
         f_expires.set(None);
@@ -171,13 +110,12 @@ pub fn SubscriptionsPage(props: SubscriptionsProps) -> Element {
         modal.set(Modal::Create);
     };
 
-    let mut open_edit = move |s: SubscriptionDto| {
+    let open_edit = move |s: SubscriptionDto| {
         if *saving.read() {
             return;
         }
         f_name.set(s.name.clone());
         f_slug.set(s.slug.clone());
-        f_template.set(s.template_id.clone());
         f_profile.set(s.profile.clone());
         f_traffic.set(
             s.traffic_limit
@@ -191,7 +129,7 @@ pub fn SubscriptionsPage(props: SubscriptionsProps) -> Element {
         modal.set(Modal::Edit(s));
     };
 
-    let mut open_delete = move |s: SubscriptionDto| {
+    let open_delete = move |s: SubscriptionDto| {
         if *saving.read() {
             return;
         }
@@ -199,7 +137,7 @@ pub fn SubscriptionsPage(props: SubscriptionsProps) -> Element {
         modal.set(Modal::Delete(s));
     };
 
-    let mut open_temp_link = move |s: SubscriptionDto| {
+    let open_temp_link = move |s: SubscriptionDto| {
         if *saving.read() {
             return;
         }
@@ -215,7 +153,7 @@ pub fn SubscriptionsPage(props: SubscriptionsProps) -> Element {
         modal.set(Modal::None);
     };
 
-    let mut do_rotate = move |sub: SubscriptionDto| {
+    let do_rotate = move |sub: SubscriptionDto| {
         if *saving.read() {
             return;
         }
@@ -223,7 +161,7 @@ pub fn SubscriptionsPage(props: SubscriptionsProps) -> Element {
         modal.set(Modal::Rotate(sub));
     };
 
-    let mut open_regenerate = move |sub: SubscriptionDto| {
+    let open_regenerate = move |sub: SubscriptionDto| {
         if *saving.read() {
             return;
         }
@@ -283,7 +221,7 @@ pub fn SubscriptionsPage(props: SubscriptionsProps) -> Element {
                                     &resp.subscription.profile,
                                 ),
                             ));
-                            fetch_subs();
+                            subscription_list::refresh(list);
                         }
                         Err(e) => form_error.set(e.message),
                     }
@@ -318,10 +256,7 @@ pub fn SubscriptionsPage(props: SubscriptionsProps) -> Element {
                     )
                     .await
                     {
-                        Ok(_) => {
-                            modal.set(Modal::None);
-                            fetch_subs();
-                        }
+                        Ok(_) => refresh_after_close(),
                         Err(e) => form_error.set(e.message),
                     }
                     saving.set(false);
@@ -364,8 +299,7 @@ pub fn SubscriptionsPage(props: SubscriptionsProps) -> Element {
                         Ok(_) => {
                             action_error.set(String::new());
                             info_msg.set(t(l, "subs.regenerated").to_string());
-                            modal.set(Modal::None);
-                            fetch_subs();
+                            refresh_after_close();
                         }
                         Err(e) => form_error.set(e.message),
                     }
@@ -378,10 +312,7 @@ pub fn SubscriptionsPage(props: SubscriptionsProps) -> Element {
                 spawn(async move {
                     let path = format!("/subscriptions/{id}");
                     match crate::api::delete(&path).await {
-                        Ok(_) => {
-                            modal.set(Modal::None);
-                            fetch_subs();
-                        }
+                        Ok(_) => refresh_after_close(),
                         Err(e) => form_error.set(e.message),
                     }
                     saving.set(false);
@@ -421,10 +352,11 @@ pub fn SubscriptionsPage(props: SubscriptionsProps) -> Element {
         }
     };
 
+    let list_state = list.read();
     rsx! {
         div { class: "space-y-4",
             div { class: "flex items-center justify-between",
-                h2 { class: "text-lg font-semibold text-stone-900 dark:text-stone-100", {t(l, "nav.subscriptions")} }
+                h2 { id: "subscriptions-heading", class: "text-lg font-semibold text-stone-900 dark:text-stone-100", {t(l, "nav.subscriptions")} }
                 button {
                     class: "ui-button ui-button-accent",
                     onclick: open_create,
@@ -439,48 +371,82 @@ pub fn SubscriptionsPage(props: SubscriptionsProps) -> Element {
                 div { class: "ui-success text-sm", role: "status", "{info_msg}" }
             }
 
-            if *loading.read() {
-                div { class: "flex items-center justify-center py-12",
-                    div { class: "h-6 w-6 animate-spin rounded-full border-2 border-stone-300 border-t-amber-600 dark:border-stone-700 dark:border-t-amber-500" }
-                }
-            } else if !error.read().is_empty() {
-                div { class: "rounded-md bg-red-50 p-4 text-sm text-red-600 dark:bg-red-900/20 dark:text-red-400", "{error}" }
-            } else if subs.read().is_empty() {
-                div { class: "rounded-md border border-stone-200 p-8 text-center dark:border-stone-800",
-                    p { class: "text-sm text-stone-500 dark:text-stone-400", {t(l, "subs.empty")} }
-                }
-            } else {
-                div { class: "overflow-x-auto rounded-lg border border-stone-200 dark:border-stone-800",
-                    table { class: "subscription-table text-sm", role: "table", aria_label: t(l, "nav.subscriptions"),
-                        thead { role: "rowgroup",
-                            tr { role: "row", class: "border-b border-stone-200 bg-stone-50 dark:border-stone-800 dark:bg-stone-900",
-                                th { scope: "col", role: "columnheader", class: "px-4 py-3 text-left font-medium text-stone-500 dark:text-stone-400", {t(l, "subs.name")} }
-                                th { scope: "col", role: "columnheader", class: "px-4 py-3 text-left font-medium text-stone-500 dark:text-stone-400", "Slug" }
-                                th { scope: "col", role: "columnheader", class: "px-4 py-3 text-left font-medium text-stone-500 dark:text-stone-400", {t(l, "subs.profile")} }
-                                th { scope: "col", role: "columnheader", class: "px-4 py-3 text-left font-medium text-stone-500 dark:text-stone-400", {t(l, "subs.short_code")} }
-                                th { scope: "col", role: "columnheader", class: "px-4 py-3 text-left font-medium text-stone-500 dark:text-stone-400", {t(l, "nodes.status")} }
-                                th { scope: "col", role: "columnheader", class: "px-4 py-3 text-right font-medium text-stone-500 dark:text-stone-400", {t(l, "nodes.actions")} }
-                            }
+            section {
+                class: "space-y-4", aria_labelledby: "subscriptions-heading", tabindex: "-1",
+                onmounted: move |event| {
+                    if let Some(element) = event.data().downcast::<web_sys::Element>()
+                        && let Ok(element) = element.clone().dyn_into::<web_sys::HtmlElement>()
+                    {
+                        results_element.set(Some(element));
+                    }
+                },
+                if matches!(list_state.status(), ListStatus::Loading) {
+                    div { class: "flex items-center justify-center py-12", role: "status", aria_label: t(l, "common.loading"),
+                        div { class: "h-6 w-6 animate-spin rounded-full border-2 border-stone-300 border-t-amber-600 dark:border-stone-700 dark:border-t-amber-500" }
+                    }
+                } else if let ListStatus::RefreshFailed(message) = list_state.status() {
+                    div { class: "space-y-2",
+                        p { class: "ui-error text-sm", role: "alert", "{message}" }
+                        button {
+                            r#type: "button", class: "ui-button",
+                            onclick: move |_| {
+                                if matches!(list.peek().status(), ListStatus::RefreshFailed(_)) {
+                                    // The retry control is removed by the refresh; keep
+                                    // the next Tab anchored to the list's new contents.
+                                    if let Some(region) = results_element.peek().as_ref() {
+                                        let _ = region.focus();
+                                    }
+                                    subscription_list::refresh(list);
+                                }
+                            },
+                            {t(l, "subs.retry_list")}
                         }
-                        tbody { role: "rowgroup",
-                            for sub in subs.read().iter() {
-                                SubscriptionRow { key: "{sub.id}", lang: l, sub: sub.clone(), copied: *copied_id.read() == sub.id,
-                                    on_copy: move |id| copy_link(id), on_edit: move |sub| open_edit(sub),
-                                    on_rotate: move |sub| do_rotate(sub), on_regenerate: move |sub| open_regenerate(sub),
-                                    on_temp_link: move |sub| open_temp_link(sub), on_delete: move |sub| open_delete(sub) }
+                    }
+                } else if list_state.subscriptions().is_empty() {
+                    div { class: "rounded-md border border-stone-200 p-8 text-center dark:border-stone-800",
+                        p { class: "text-sm text-stone-500 dark:text-stone-400", {t(l, "subs.empty")} }
+                    }
+                } else {
+                    div { class: "overflow-x-auto rounded-lg border border-stone-200 dark:border-stone-800",
+                        table { class: "subscription-table text-sm", role: "table", aria_label: t(l, "nav.subscriptions"),
+                            thead { role: "rowgroup",
+                                tr { role: "row", class: "border-b border-stone-200 bg-stone-50 dark:border-stone-800 dark:bg-stone-900",
+                                    th { scope: "col", role: "columnheader", class: "px-4 py-3 text-left font-medium text-stone-500 dark:text-stone-400", {t(l, "subs.name")} }
+                                    th { scope: "col", role: "columnheader", class: "px-4 py-3 text-left font-medium text-stone-500 dark:text-stone-400", "Slug" }
+                                    th { scope: "col", role: "columnheader", class: "px-4 py-3 text-left font-medium text-stone-500 dark:text-stone-400", {t(l, "subs.profile")} }
+                                    th { scope: "col", role: "columnheader", class: "px-4 py-3 text-left font-medium text-stone-500 dark:text-stone-400", {t(l, "subs.short_code")} }
+                                    th { scope: "col", role: "columnheader", class: "px-4 py-3 text-left font-medium text-stone-500 dark:text-stone-400", {t(l, "nodes.status")} }
+                                    th { scope: "col", role: "columnheader", class: "px-4 py-3 text-right font-medium text-stone-500 dark:text-stone-400", {t(l, "nodes.actions")} }
+                                }
+                            }
+                            tbody { role: "rowgroup",
+                                for sub in list_state.subscriptions() {
+                                    SubscriptionRow { key: "{sub.id}", lang: l, sub: sub.clone(), copied: *copied_id.read() == sub.id,
+                                        on_copy: copy_link, on_edit: open_edit,
+                                        on_rotate: do_rotate, on_regenerate: open_regenerate,
+                                        on_temp_link: open_temp_link, on_delete: open_delete }
+                                }
                             }
                         }
                     }
                 }
+                if let ListStatus::MoreFailed(message) = list_state.status() {
+                    p { role: "alert", class: "ui-error text-sm", "{message}" }
+                }
+                if list_state.has_next_page() {
+                    button {
+                        r#type: "button", class: "node-control",
+                        disabled: matches!(list_state.status(), ListStatus::LoadingMore),
+                        onclick: move |_| subscription_list::load_more(list),
+                        {t(l, "nodes.load_more")}
+                    }
+                }
             }
-            if !page_error.read().is_empty() { p { role: "alert", class: "text-sm text-red-600", "{page_error}" } }
-            if next_cursor.read().is_some() { button { class: "node-control", disabled: *page_busy.read() || *loading.read(), onclick: load_more, {t(l, "nodes.load_more")} } }
         }
 
         SubscriptionModals {
             lang: props.lang,
             modal,
-            templates,
             f_name,
             f_slug,
             f_template,

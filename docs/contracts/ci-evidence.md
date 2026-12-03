@@ -18,6 +18,10 @@ All required jobs have finite explicit timeouts, and only obsolete same-PR
 workflow runs may cancel one another. There is no shadow plan schema or selective
 execution surface. This workspace-only binary is not packaged in product releases.
 
+Inventory requires the Web job's exact locked Clippy command for
+`wasm32-unknown-unknown`, with the frontend feature and warnings denied.
+The step must run without conditions or error suppression.
+
 Docker runtime verification is also part of the static inventory: the regular
 Docker job must run the shared image smoke; multiarch must load both matching
 platform images and run both smokes, retaining either failure. Building ARM64

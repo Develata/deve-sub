@@ -55,6 +55,7 @@ pub struct OverrideModalProps {
     on_success: EventHandler<()>,
 }
 
+#[component]
 pub fn OverrideModal(props: OverrideModalProps) -> Element {
     let l = *props.lang.read();
     let mut f_name = use_signal(String::new);
@@ -257,6 +258,7 @@ pub struct RegionModalProps {
     on_success: EventHandler<()>,
 }
 
+#[component]
 pub fn RegionModal(props: RegionModalProps) -> Element {
     let l = *props.lang.read();
     let mut region = use_signal(String::new);

@@ -11,6 +11,14 @@ use super::{
     TrafficSummary,
 };
 
+/// A page of one owner's subscriptions in ascending ID order.
+pub struct SubscriptionPage {
+    /// Subscriptions returned for the requested page.
+    pub subscriptions: Vec<Subscription>,
+    /// The last returned ID if another subscription exists for the owner.
+    pub next_cursor: Option<SubscriptionId>,
+}
+
 /// Storage boundary for subscription aggregates.
 #[async_trait]
 pub trait SubscriptionRepository: Send + Sync {
@@ -51,7 +59,7 @@ pub trait SubscriptionRepository: Send + Sync {
         owner_id: UserId,
         cursor: Option<SubscriptionId>,
         limit: u32,
-    ) -> Result<Vec<Subscription>, SubscriptionError>;
+    ) -> Result<SubscriptionPage, SubscriptionError>;
 
     /// Update a subscription's mutable fields (name, slug, template pin,
     /// profile, node selection, traffic limit, expiry, enabled). Returns

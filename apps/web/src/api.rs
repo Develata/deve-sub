@@ -10,31 +10,41 @@ use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;
 use wasm_bindgen::JsCast;
 use wasm_bindgen_futures::JsFuture;
-use web_sys::{Headers, RequestInit, Response};
+use web_sys::{AbortSignal, Headers, RequestInit, Response};
 
 const API_BASE: &str = "/api/v1";
 
 #[derive(Debug, Clone)]
 pub struct ApiError {
     pub status: u16,
-    pub code: String,
     pub message: String,
 }
 
 fn fetch_err(msg: &str) -> ApiError {
     ApiError {
         status: 0,
-        code: "fetch_error".to_string(),
         message: msg.to_string(),
     }
 }
 
 pub async fn get<T: DeserializeOwned>(path: &str) -> Result<T, ApiError> {
+    get_with_deadline(path, &request_deadline()).await
+}
+
+pub(crate) fn request_deadline() -> AbortSignal {
+    AbortSignal::timeout_with_u32(30_000)
+}
+
+/// Read one response using a deadline shared by the caller's requests.
+pub(crate) async fn get_with_deadline<T: DeserializeOwned>(
+    path: &str,
+    deadline: &AbortSignal,
+) -> Result<T, ApiError> {
     let url = format!("{API_BASE}{path}");
-    let mut init = RequestInit::new();
+    let init = RequestInit::new();
     init.set_method("GET");
     init.set_credentials(web_sys::RequestCredentials::SameOrigin);
-    let response = js_fetch(&url, &init).await?;
+    let response = js_fetch_with_deadline(&url, &init, deadline).await?;
     let status = response.status();
     if !response.ok() {
         return Err(parse_error(status, &response).await);
@@ -42,7 +52,6 @@ pub async fn get<T: DeserializeOwned>(path: &str) -> Result<T, ApiError> {
     let json = response_json(&response).await?;
     serde_json::from_value::<T>(json).map_err(|e| ApiError {
         status,
-        code: "parse_error".to_string(),
         message: e.to_string(),
     })
 }
@@ -53,14 +62,13 @@ pub async fn send<T: DeserializeOwned, B: Serialize>(
     body: Option<&B>,
 ) -> Result<T, ApiError> {
     let url = format!("{API_BASE}{path}");
-    let mut init = RequestInit::new();
+    let init = RequestInit::new();
     init.set_method(method);
     init.set_credentials(web_sys::RequestCredentials::SameOrigin);
 
     if let Some(b) = body {
         let json = serde_json::to_string(b).map_err(|e| ApiError {
             status: 0,
-            code: "serialize_error".to_string(),
             message: e.to_string(),
         })?;
         init.set_body(&wasm_bindgen::JsValue::from_str(&json));
@@ -80,7 +88,6 @@ pub async fn send<T: DeserializeOwned, B: Serialize>(
     if status == 204 {
         return serde_json::from_str("null").map_err(|e| ApiError {
             status,
-            code: "parse_error".to_string(),
             message: e.to_string(),
         });
     }
@@ -88,14 +95,13 @@ pub async fn send<T: DeserializeOwned, B: Serialize>(
     let json = response_json(&response).await?;
     serde_json::from_value::<T>(json).map_err(|e| ApiError {
         status,
-        code: "parse_error".to_string(),
         message: e.to_string(),
     })
 }
 
 pub async fn delete(path: &str) -> Result<(), ApiError> {
     let url = format!("{API_BASE}{path}");
-    let mut init = RequestInit::new();
+    let init = RequestInit::new();
     init.set_method("DELETE");
     init.set_credentials(web_sys::RequestCredentials::SameOrigin);
     let response = js_fetch(&url, &init).await?;
@@ -137,7 +143,15 @@ pub mod auth {
     }
 
     pub async fn logout() -> Result<(), ApiError> {
-        send::<(), _>("POST", "/auth/logout", None::<&Value>).await
+        let init = RequestInit::new();
+        init.set_method("POST");
+        init.set_credentials(web_sys::RequestCredentials::SameOrigin);
+        let response = js_fetch(&format!("{API_BASE}/auth/logout"), &init).await?;
+        if !response.ok() {
+            return Err(parse_error(response.status(), &response).await);
+        }
+        // The server confirms logout by status and returns an empty JSON object.
+        Ok(())
     }
 
     pub async fn me() -> Result<CurrentUserResponse, ApiError> {
@@ -162,15 +176,22 @@ pub mod auth {
 }
 
 async fn js_fetch(url: &str, init: &RequestInit) -> Result<Response, ApiError> {
+    js_fetch_with_deadline(url, init, &request_deadline()).await
+}
+
+async fn js_fetch_with_deadline(
+    url: &str,
+    init: &RequestInit,
+    deadline: &AbortSignal,
+) -> Result<Response, ApiError> {
     let window = web_sys::window().ok_or(fetch_err("no global window"))?;
     // The same signal remains attached while the response body is consumed.
-    init.set_signal(Some(&web_sys::AbortSignal::timeout_with_u32(30_000)));
+    init.set_signal(Some(deadline));
     let request = web_sys::Request::new_with_str_and_init(url, init)
         .map_err(|_| fetch_err("failed to construct request"))?;
     let promise = window.fetch_with_request(&request);
     let result = JsFuture::from(promise).await.map_err(|e| ApiError {
         status: 0,
-        code: "fetch_error".to_string(),
         message: format!("{e:?}"),
     })?;
     result
@@ -181,12 +202,10 @@ async fn js_fetch(url: &str, init: &RequestInit) -> Result<Response, ApiError> {
 async fn response_json(response: &Response) -> Result<Value, ApiError> {
     let promise = response.text().map_err(|_| ApiError {
         status: response.status(),
-        code: "parse_error".to_string(),
         message: "failed to read response body".to_string(),
     })?;
     let result = JsFuture::from(promise).await.map_err(|e| ApiError {
         status: response.status(),
-        code: "parse_error".to_string(),
         message: format!("{e:?}"),
     })?;
     let text = js_sys::JsString::from(result)
@@ -197,34 +216,18 @@ async fn response_json(response: &Response) -> Result<Value, ApiError> {
     }
     serde_json::from_str(&text).map_err(|e| ApiError {
         status: response.status(),
-        code: "parse_error".to_string(),
         message: e.to_string(),
     })
 }
 
 async fn parse_error(status: u16, response: &Response) -> ApiError {
-    match response_json(response).await {
-        Ok(v) => {
-            let code = v
-                .get("error")
-                .and_then(|s| s.as_str())
-                .unwrap_or("unknown")
-                .to_string();
-            let message = v
-                .get("message")
-                .and_then(|s| s.as_str())
-                .unwrap_or("request failed")
-                .to_string();
-            ApiError {
-                status,
-                code,
-                message,
-            }
-        }
-        Err(_) => ApiError {
-            status,
-            code: "http_error".to_string(),
-            message: format!("HTTP {status}"),
-        },
-    }
+    let message = match response_json(response).await {
+        Ok(value) => value
+            .get("message")
+            .and_then(Value::as_str)
+            .unwrap_or("request failed")
+            .to_owned(),
+        Err(_) => format!("HTTP {status}"),
+    };
+    ApiError { status, message }
 }

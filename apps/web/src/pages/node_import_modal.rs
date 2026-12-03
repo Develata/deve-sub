@@ -17,6 +17,7 @@ pub struct ImportModalProps {
     on_success: EventHandler<()>,
 }
 
+#[component]
 pub fn ImportModal(props: ImportModalProps) -> Element {
     let l = *props.lang.read();
     let mut content = use_signal(String::new);

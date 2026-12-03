@@ -18,7 +18,8 @@ use axum::Router;
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use deve_sub_application::{
-    DbHealthPort, GeoIpPort, JobSupervisor, LoginRateLimiter, SubscriptionFetcher,
+    CancellationFlags, DbHealthPort, GeoIpPort, JobSupervisor, LoginRateLimiter,
+    SubscriptionFetcher,
 };
 use deve_sub_domain::{
     AuditLogRepository, GenerationCacheRepository, LatencyProbe, LatencyRecordRepository,
@@ -104,7 +105,8 @@ pub struct AppState {
     pub tcp_probe: Arc<dyn LatencyProbe>,
     pub quic_probe: Arc<dyn LatencyProbe>,
     pub real_proxy_probe: Arc<dyn LatencyProbe>,
-    pub cancelled_flags: Arc<Mutex<HashMap<deve_sub_kernel::ProbeRunId, Arc<AtomicBool>>>>,
+    pub cancelled_flags:
+        CancellationFlags<deve_sub_kernel::ProbeRunId, tokio_util::sync::CancellationToken>,
     pub refresh_cancel_flags:
         Arc<Mutex<HashMap<deve_sub_kernel::SourceRefreshJobId, Arc<AtomicBool>>>>,
     pub job_supervisor: Arc<JobSupervisor>,

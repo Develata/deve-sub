@@ -143,3 +143,8 @@ The Web job also regenerates the committed Tailwind CSS using the pinned
 a committed build input so native/Docker release builds do not require Node.
 After Rust class names or input.css change, run `npm ci --prefix apps/web` and
 `npm run --prefix apps/web build:css` before building WASM.
+
+The Web job runs strict Clippy for `wasm32-unknown-unknown` with the release
+frontend feature before building the artifact. Inventory requires the
+unconditional command with warnings denied. The native Clippy job covers the
+host workspace.

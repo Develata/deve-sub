@@ -61,9 +61,14 @@ export const test = base.extend<Fixtures>({
 });
 export { expect };
 
-export async function importNodes(api: APIRequestContext, count = 3) {
-  const response = await api.post('/api/v1/nodes/import', { data: { source_type: 'uri_list',
-    content: Array.from({ length: count }, (_, i) => `trojan://fixture@node-${i}.example.com:443#Node-${i}`).join('\n') } });
+export async function importNodes(api: APIRequestContext, count = 3, { timeout }: { timeout?: number } = {}) {
+  const response = await api.post('/api/v1/nodes/import', {
+    timeout,
+    data: {
+      source_type: 'uri_list',
+      content: Array.from({ length: count }, (_, i) => `trojan://fixture@node-${i}.example.com:443#Node-${i}`).join('\n'),
+    },
+  });
   expect(response.status()).toBe(200);
   return (await response.json()).outcomes.map((o: { data: string }) => o.data) as string[];
 }

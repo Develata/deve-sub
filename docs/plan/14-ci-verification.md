@@ -104,6 +104,8 @@ Every request, startup, test and teardown has a finite deadline. Failure
 artifacts include the stable case ID and isolated server log. Retries are off;
 failures cannot be hidden by automatic reruns. The case-to-feature mapping
 lives in docs/acceptance/functional-matrix.md and binds existing acceptance IDs.
+The 10,000-node table case gives its bulk API seed a request-specific deadline
+inside a named setup step. The page assertions use the normal browser deadlines.
 Failure reports preserve logs and browser diagnostics without uploading DBs,
 master keys or persisted storageState files. Browser traces can contain this
 invocation's disposable synthetic login/session metadata; the fixture database

@@ -4,11 +4,30 @@ import { createServer } from 'net';
 import { tmpdir } from 'os';
 import { join } from 'path';
 
-interface Handle { proc: ChildProcess; directory: string; stopped: Promise<void> }
+interface Handle {
+  proc: ChildProcess;
+  directory: string;
+  stopped: Promise<void>;
+  cleanup?: Promise<void>;
+}
+
+async function stopChild({ proc, directory, stopped }: Handle): Promise<void> {
+  let killTimer: NodeJS.Timeout | undefined;
+  if (proc.exitCode === null && proc.signalCode === null) {
+    proc.kill('SIGTERM');
+    killTimer = setTimeout(() => proc.kill('SIGKILL'), 3000);
+  }
+  try {
+    await stopped;
+  } finally {
+    clearTimeout(killTimer);
+  }
+  rmSync(directory, { recursive: true, force: true });
+}
 
 /** Own only children and temporary state created by this invocation. */
 export class Servers {
-  private handles: Handle[] = [];
+  private handles = new Set<Handle>();
 
   constructor(private binary: string, private webDist: string, private logDirectory: string) {}
 
@@ -23,7 +42,7 @@ export class Servers {
     });
     const directory = mkdtempSync(join(tmpdir(), 'deve-sub-e2e-'));
     let log: number | undefined;
-    let child: ChildProcess | undefined;
+    let handle: Handle | undefined;
     try {
       const config = join(directory, 'config.json');
       writeFileSync(config, JSON.stringify({
@@ -54,11 +73,13 @@ with sqlite3.connect(sys.argv[1]) as db:
 `, join(directory, 'deve-sub.db'), String(options.oldAuditCount)], { timeout: 10000 });
         if (seed.status !== 0) throw new Error('audit fixture seed failed');
       }
-      child = spawn(this.binary, ['serve', '--config', config], {
+      const child = spawn(this.binary, ['serve', '--config', config], {
         stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, RUST_LOG: 'info', DEVE_SUB_AUDIT_RETENTION_DAYS: String(options.auditRetentionEnv ?? options.auditRetentionDays ?? 90) },
       });
-      const stopped = new Promise<void>(resolve => child!.once('close', () => resolve()));
-      this.handles.push({ proc: child, directory, stopped });
+      const stopped = new Promise<void>(resolve => child.once('close', () => resolve()));
+      const started: Handle = { proc: child, directory, stopped };
+      handle = started;
+      this.handles.add(started);
       let listening = false;
       let spawnError: Error | undefined;
       let startup = '';
@@ -74,41 +95,46 @@ with sqlite3.connect(sys.argv[1]) as db:
       child.stdout!.on('data', consume);
       child.stderr!.on('data', consume);
       child.once('close', () => closeSync(logFd));
+      const active = () => !started.cleanup && !spawnError && child.exitCode === null && child.signalCode === null;
       const deadline = Date.now() + 30000;
       while (Date.now() < deadline) {
-        if (spawnError || child.exitCode !== null || child.signalCode !== null) {
-          throw new Error(`E2E server ${port} exited before readiness: ${spawnError ?? child.exitCode}`);
+        if (!active()) {
+          throw new Error(`E2E server ${port} exited before readiness: ${spawnError ?? child.exitCode ?? child.signalCode ?? 'stopping'}`);
         }
         if (listening) {
           const response = await fetch(`http://127.0.0.1:${port}/health/live`, {
             signal: AbortSignal.timeout(1000),
           }).catch(() => undefined);
-          if (response?.ok) return;
+          if (response?.ok && active()) return;
         }
         await new Promise(resolve => setTimeout(resolve, 100));
       }
       throw new Error(`E2E server ${port} did not become ready`);
     } catch (error) {
-      if (!child) {
-        if (log !== undefined) closeSync(log);
-        rmSync(directory, { recursive: true, force: true });
+      try {
+        if (handle) {
+          await this.stopHandle(handle);
+        } else {
+          if (log !== undefined) closeSync(log);
+          rmSync(directory, { recursive: true, force: true });
+        }
+      } catch (cleanupError) {
+        throw new AggregateError([error, cleanupError], `E2E server ${port} startup and cleanup failed`);
       }
       throw error;
     }
   }
 
   async stop(): Promise<void> {
-    const handles = this.handles.splice(0);
-    await Promise.all(handles.map(async ({ proc, directory, stopped }) => {
-      if (proc.exitCode === null && proc.signalCode === null) {
-        proc.kill('SIGTERM');
-        const deadline = setTimeout(() => proc.kill('SIGKILL'), 3000);
-        await stopped;
-        clearTimeout(deadline);
-      } else {
-        await stopped;
-      }
-      rmSync(directory, { recursive: true, force: true });
-    }));
+    await Promise.all([...this.handles].map(handle => this.stopHandle(handle)));
+  }
+
+  private async stopHandle(handle: Handle): Promise<void> {
+    // Keep the handle visible until rollback and concurrent stops finish.
+    try {
+      await (handle.cleanup ??= stopChild(handle));
+    } finally {
+      this.handles.delete(handle);
+    }
   }
 }

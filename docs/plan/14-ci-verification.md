@@ -94,7 +94,10 @@ cache keys alone.
 
 Browser invocations own their ports, temporary databases/keys, identities,
 fixtures, child processes and logs. Setup and teardown use the same run-local
-configuration; partial setup failure stops the children already started.
+configuration. A failed server start reaps its child and removes its temporary
+state before returning the error, while keeping the startup log. The invocation
+still owns any healthy siblings and stops them if its setup fails. Concurrent
+teardowns wait for the same child cleanup.
 Legacy UI workers within one invocation remain serial while they share seeded
 state. The functional matrix uses a separate fully-parallel Playwright config:
 each test owns a server, database, key, session and fixtures. Four workers are

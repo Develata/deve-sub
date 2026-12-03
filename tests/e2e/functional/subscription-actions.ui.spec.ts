@@ -13,7 +13,9 @@ async function createSubscription(api: import('@playwright/test').APIRequestCont
 test('FUNC-SUB-ACTIONS primary actions fit and destructive choices require consequence confirmation', async ({ api, page }) => {
   const id = await createSubscription(api);
   const priorCode = (await (await api.post(`/api/v1/subscriptions/${id}/regenerate-short-code`)).json()).code;
-  await navigate(page, /^长期订阅$|^Subscriptions$/);
+  const subscriptions = /^长期订阅$|^Subscriptions$/;
+  await navigate(page, subscriptions);
+  const results = page.getByRole('region', { name: subscriptions });
   const row = page.getByRole('row').filter({ hasText: name });
   await expect(row).toBeVisible();
   await expect(row.getByRole('button')).toHaveCount(2);
@@ -47,7 +49,8 @@ test('FUNC-SUB-ACTIONS primary actions fit and destructive choices require conse
   await regenerate.click();
   await dialog.getByRole('button', { name: /重生成短码|Regenerate Code/ }).click();
   await expect(dialog).toHaveCount(0);
-  await expect(page.getByRole('status')).toContainText(/短码已更新|Short code updated/);
+  await expect(results).toBeFocused();
+  await expect(page.getByRole('status').filter({ hasText: /短码已更新|Short code updated/ })).toBeVisible();
   expect(writes).toBe(1);
   expect((await api.get(`/s/${priorCode}/mihomo`)).status()).toBe(404);
   const current = (await (await api.get(`/api/v1/subscriptions/${id}`)).json()).subscription.short_code;
@@ -61,6 +64,7 @@ test('FUNC-SUB-ACTIONS primary actions fit and destructive choices require conse
   await row.getByRole('button', { name: /^删除$|^Delete$/ }).click();
   await dialog.getByRole('button', { name: /^删除$|^Delete$/ }).click();
   await expect(row).toHaveCount(0);
+  await expect(results).toBeFocused();
   expect((await api.get(`/api/v1/subscriptions/${id}`)).status()).toBe(404);
 });
 

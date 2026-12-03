@@ -87,30 +87,57 @@ test('FUNC-SUB-LIST-STALE a superseded continuation cannot block or settle the n
 test('FUNC-SUB-LIST-RETRY a failed post-save read retries only the list', async ({ api, page }) => {
   const template = await createTemplate(api);
   const original = await seedSubscription(api, template.id, 'retry-row');
+  if (page.viewportSize()!.width < 768) await page.setViewportSize({ width: 390, height: 420 });
   let reads = 0;
   let writes = 0;
+  const pendingReads: Route[] = [];
+  const unavailable = { status: 503, json: { error: 'temporary_read', message: 'List fixture unavailable' } };
   page.on('request', request => {
     if (request.method() === 'PUT' && new URL(request.url()).pathname === `/api/v1/subscriptions/${original.id}`) {
       writes++;
     }
   });
-  await page.route(listPath, route => {
-    if (++reads !== 2) return route.continue();
-    return route.fulfill({ status: 503, json: { error: 'temporary_read', message: 'List fixture unavailable' } });
+  await page.route(listPath, async route => {
+    if (++reads === 2 || reads === 3) {
+      pendingReads.push(route);
+    } else {
+      await route.continue();
+    }
   });
 
   await navigate(page, subscriptions);
   await editName(page, 'retry-row', 'persisted-row');
-  await expect(page.getByText('List fixture unavailable')).toBeVisible();
+  await expect.poll(() => pendingReads.length).toBe(1);
+  const results = page.getByRole('region', { name: subscriptions });
+  await expect(results).toBeFocused();
+  await pendingReads[0].fulfill(unavailable);
+  await expect(results.getByRole('alert')).toHaveText('List fixture unavailable');
   const persisted = await api.get(`/api/v1/subscriptions/${original.id}`);
   expect((await persisted.json()).subscription.name).toBe('persisted-row');
 
-  const retry = page.getByRole('button', { name: /^重试$|^Retry$/ });
-  await expect(retry).toBeVisible({ timeout: 2500 });
-  await retry.focus();
+  const retry = results.getByRole('button', { name: /^重试$|^Retry$/ });
+  const add = page.getByRole('button', { name: /^添加订阅$|^Add Subscription$/ });
+  await expect(results).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(retry).toBeFocused();
   await page.keyboard.press('Enter');
-  await expect(page.getByRole('row').filter({ hasText: 'persisted-row' })).toHaveCount(1);
+  await expect.poll(() => pendingReads.length).toBe(2);
+  await expect(retry).toHaveCount(0);
+  await expect(results).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(add).toBeFocused();
+  await pendingReads[1].fulfill(unavailable);
+  await expect(retry).toBeVisible();
+  await expect(add).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(retry).toBeFocused();
+  await page.keyboard.press('Enter');
+  const savedRow = results.getByRole('row').filter({ hasText: 'persisted-row' });
+  await expect(savedRow).toHaveCount(1);
   await expect(page.getByText('List fixture unavailable')).toHaveCount(0);
+  await expect(results).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(savedRow.getByRole('button', { name: /^复制$|^Copy$/ })).toBeFocused();
   expect(writes).toBe(1);
-  expect(reads).toBe(3);
+  expect(reads).toBe(4);
 });

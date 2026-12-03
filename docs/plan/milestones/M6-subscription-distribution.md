@@ -442,6 +442,13 @@ node selection is dynamic; created links must return subscription content.
 Records beyond the first list page and all template choices remain reachable.
 This management proof is distinct from OUT-008 conditional ETag delivery.
 
+The create form requests template pages when it opens and publishes choices
+after every page has loaded under one deadline. The first available template
+becomes the default. Loading, an empty catalog, and a failed read have distinct
+feedback. Submission requires a loaded template selection. A retry starts at
+the first page and preserves the other form fields. Closing the form discards
+its pending load before it can affect a new draft.
+
 Subscription rows keep Copy and Edit directly visible. A keyboard-operable
 More actions disclosure exposes the existing temporary-link, short-code
 regeneration, token-rotation and delete actions. Narrow layouts stack record

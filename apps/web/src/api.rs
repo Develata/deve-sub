@@ -10,7 +10,7 @@ use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;
 use wasm_bindgen::JsCast;
 use wasm_bindgen_futures::JsFuture;
-use web_sys::{Headers, RequestInit, Response};
+use web_sys::{AbortSignal, Headers, RequestInit, Response};
 
 const API_BASE: &str = "/api/v1";
 
@@ -30,11 +30,23 @@ fn fetch_err(msg: &str) -> ApiError {
 }
 
 pub async fn get<T: DeserializeOwned>(path: &str) -> Result<T, ApiError> {
+    get_with_deadline(path, &request_deadline()).await
+}
+
+pub(crate) fn request_deadline() -> AbortSignal {
+    AbortSignal::timeout_with_u32(30_000)
+}
+
+/// Read one response using a deadline shared by the caller's requests.
+pub(crate) async fn get_with_deadline<T: DeserializeOwned>(
+    path: &str,
+    deadline: &AbortSignal,
+) -> Result<T, ApiError> {
     let url = format!("{API_BASE}{path}");
     let mut init = RequestInit::new();
     init.set_method("GET");
     init.set_credentials(web_sys::RequestCredentials::SameOrigin);
-    let response = js_fetch(&url, &init).await?;
+    let response = js_fetch_with_deadline(&url, &init, deadline).await?;
     let status = response.status();
     if !response.ok() {
         return Err(parse_error(status, &response).await);
@@ -162,9 +174,17 @@ pub mod auth {
 }
 
 async fn js_fetch(url: &str, init: &RequestInit) -> Result<Response, ApiError> {
+    js_fetch_with_deadline(url, init, &request_deadline()).await
+}
+
+async fn js_fetch_with_deadline(
+    url: &str,
+    init: &RequestInit,
+    deadline: &AbortSignal,
+) -> Result<Response, ApiError> {
     let window = web_sys::window().ok_or(fetch_err("no global window"))?;
     // The same signal remains attached while the response body is consumed.
-    init.set_signal(Some(&web_sys::AbortSignal::timeout_with_u32(30_000)));
+    init.set_signal(Some(deadline));
     let request = web_sys::Request::new_with_str_and_init(url, init)
         .map_err(|_| fetch_err("failed to construct request"))?;
     let promise = window.fetch_with_request(&request);

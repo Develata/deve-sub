@@ -203,10 +203,12 @@ pub fn t(lang: Language, key: &str) -> &str {
         (Language::En, "subs.regenerate_confirm") => {
             "Any existing short link will stop working immediately. Update your clients with the new link. Token and temporary links are unaffected. Continue?"
         }
-        (Language::Zh, "subs.templates_incomplete") => "模板列表加载未完成，请重新加载页面重试。",
-        (Language::En, "subs.templates_incomplete") => {
-            "Template list did not complete. Reload the page to retry."
-        }
+        (Language::Zh, "subs.loading_templates") => "正在加载模板…",
+        (Language::En, "subs.loading_templates") => "Loading templates…",
+        (Language::Zh, "subs.templates_incomplete") => "模板列表加载未完成。",
+        (Language::En, "subs.templates_incomplete") => "The template list did not finish loading.",
+        (Language::Zh, "subs.retry_templates") => "重试",
+        (Language::En, "subs.retry_templates") => "Retry",
         (Language::Zh, "subs.required_create") => "请填写名称、Slug 并选择模板",
         (Language::En, "subs.required_create") => "Name, slug, and template are required",
         (Language::Zh, "subs.required_edit") => "请填写名称和 Slug",

@@ -14,7 +14,6 @@ use crate::pages::subscription_types::{
     ShortCodeResponse, SubscriptionDto, SubscriptionResponse, TokenRotationResponse,
     UpdateSubscriptionRequest,
 };
-use crate::pages::template_types::{ListTemplatesResponse, TemplateDto};
 use crate::pages::util::copy_to_clipboard;
 
 #[derive(Props, Clone, PartialEq)]
@@ -25,7 +24,6 @@ pub struct SubscriptionsProps {
 pub fn SubscriptionsPage(props: SubscriptionsProps) -> Element {
     let l = *props.lang.read();
     let mut subs = use_signal(Vec::<SubscriptionDto>::new);
-    let mut templates = use_signal(Vec::<TemplateDto>::new);
     let mut next_cursor = use_signal(|| None::<String>);
     let mut page_busy = use_signal(|| false);
     let mut list_revision = use_signal(|| 0_u64);
@@ -100,28 +98,6 @@ pub fn SubscriptionsPage(props: SubscriptionsProps) -> Element {
 
     use_future(move || async move {
         fetch_subs();
-        let mut path = "/templates?limit=100".to_string();
-        let deadline = js_sys::Date::now() + 30_000.0;
-        let mut seen = std::collections::HashSet::new();
-        loop {
-            if js_sys::Date::now() >= deadline || !seen.insert(path.clone()) {
-                action_error.set(t(l, "subs.templates_incomplete").into());
-                break;
-            }
-            match crate::api::get::<ListTemplatesResponse>(&path).await {
-                Ok(resp) => {
-                    templates.write().extend(resp.templates);
-                    match resp.next_cursor {
-                        Some(cursor) => path = format!("/templates?limit=100&cursor={cursor}"),
-                        None => break,
-                    }
-                }
-                Err(e) => {
-                    action_error.set(e.message);
-                    break;
-                }
-            }
-        }
     });
 
     let mut copy_link = move |id: String| {
@@ -155,13 +131,7 @@ pub fn SubscriptionsPage(props: SubscriptionsProps) -> Element {
         }
         f_name.set(String::new());
         f_slug.set(String::new());
-        f_template.set(
-            templates
-                .read()
-                .first()
-                .map(|t| t.id.clone())
-                .unwrap_or_default(),
-        );
+        f_template.set(String::new());
         f_profile.set("mihomo".to_string());
         f_traffic.set(String::new());
         f_expires.set(None);
@@ -177,7 +147,6 @@ pub fn SubscriptionsPage(props: SubscriptionsProps) -> Element {
         }
         f_name.set(s.name.clone());
         f_slug.set(s.slug.clone());
-        f_template.set(s.template_id.clone());
         f_profile.set(s.profile.clone());
         f_traffic.set(
             s.traffic_limit
@@ -480,7 +449,6 @@ pub fn SubscriptionsPage(props: SubscriptionsProps) -> Element {
         SubscriptionModals {
             lang: props.lang,
             modal,
-            templates,
             f_name,
             f_slug,
             f_template,

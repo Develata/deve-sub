@@ -23,6 +23,7 @@ pub mod source_types;
 pub mod sources;
 pub mod subscription_modals;
 mod subscription_row;
+mod subscription_template_picker;
 pub mod subscription_types;
 pub mod subscriptions;
 pub mod template_gen_modal;

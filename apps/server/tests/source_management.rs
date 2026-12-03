@@ -13,6 +13,8 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use tower::ServiceExt;
 
+#[path = "source_management/pagination.rs"]
+mod pagination;
 #[path = "source_management/secret_update.rs"]
 mod secret_update;
 
@@ -710,30 +712,46 @@ async fn pagination_second_page() {
     let app = TestApp::new().await;
     let router = app.router();
     let cookie = setup_and_login(&router).await;
+    let mut created_sources = Vec::new();
 
     for i in 0..3 {
+        let name = format!("page-{i}");
         let body = format!(
-            r#"{{"name":"page-{i}","source_type":"base64","url":"https://example.com/{i}"}}"#
+            r#"{{"name":"{name}","source_type":"base64","url":"https://example.com/{i}"}}"#
         );
-        let _ = router
+        let response = router
             .clone()
             .oneshot(with_cookie(post_json("/api/v1/sources", &body), &cookie))
             .await
             .expect("create");
+        assert_eq!(response.status(), StatusCode::CREATED);
+        let json = body_to_json(response).await;
+        let source = &json["source"];
+        assert_eq!(source["name"], name);
+        created_sources.push((
+            source["id"].as_str().expect("created source id").to_owned(),
+            name,
+        ));
     }
+    // The cursor follows ULID order. Same-millisecond creates can have a
+    // different ID order from their request order.
+    created_sources.sort_unstable();
 
     let response = router
         .clone()
         .oneshot(with_cookie(get("/api/v1/sources?limit=2"), &cookie))
         .await
         .expect("page 1");
+    assert_eq!(response.status(), StatusCode::OK);
     let json = body_to_json(response).await;
     let page1 = json["sources"].as_array().expect("sources array");
     assert_eq!(page1.len(), 2);
-    let cursor = json["next_cursor"]
-        .as_str()
-        .expect("next_cursor")
-        .to_owned();
+    for (source, (id, name)) in page1.iter().zip(&created_sources[..2]) {
+        assert_eq!(source["id"], id.as_str());
+        assert_eq!(source["name"], name.as_str());
+    }
+    let cursor = json["next_cursor"].as_str().expect("next_cursor");
+    assert_eq!(cursor, created_sources[1].0.as_str());
 
     let response = router
         .clone()
@@ -743,10 +761,17 @@ async fn pagination_second_page() {
         ))
         .await
         .expect("page 2");
+    assert_eq!(response.status(), StatusCode::OK);
     let json = body_to_json(response).await;
     let page2 = json["sources"].as_array().expect("sources array");
     assert_eq!(page2.len(), 1, "second page should have 1 remaining source");
-    assert_eq!(page2[0]["name"], "page-2");
+    let (id, name) = &created_sources[2];
+    assert_eq!(page2[0]["id"], id.as_str());
+    assert_eq!(page2[0]["name"], name.as_str());
+    assert!(
+        json["next_cursor"].is_null(),
+        "the final page has no cursor"
+    );
 }
 
 /// Helper trait to add a header to an existing Request<Body>.

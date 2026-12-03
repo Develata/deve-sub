@@ -188,8 +188,6 @@ async fn list_sources(
     _admin: AdminUser,
     Query(q): Query<ListSourcesQuery>,
 ) -> Result<Json<ListSourcesResponse>, (StatusCode, Json<ErrorResponse>)> {
-    let limit = q.limit.clamp(1, 100);
-
     let cursor = q
         .cursor
         .as_deref()
@@ -203,7 +201,7 @@ async fn list_sources(
             )
         })?;
 
-    let sources = source::list_sources(state.source_repo.as_ref(), cursor, limit)
+    let page = source::list_sources(state.source_repo.as_ref(), cursor, q.limit)
         .await
         .map_err(|e| {
             tracing::warn!(error = %e, "list_sources failed");
@@ -214,16 +212,9 @@ async fn list_sources(
             )
         })?;
 
-    let next_cursor = if sources.len() as u32 >= limit {
-        sources.last().map(|s| s.id.to_string())
-    } else {
-        None
-    };
-
-    let source_dtos: Vec<SourceDto> = sources.iter().map(source_to_dto).collect();
     Ok(Json(ListSourcesResponse {
-        sources: source_dtos,
-        next_cursor,
+        sources: page.sources.iter().map(source_to_dto).collect(),
+        next_cursor: page.next_cursor.map(|id| id.to_string()),
     }))
 }
 

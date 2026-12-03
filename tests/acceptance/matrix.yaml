@@ -347,7 +347,9 @@ cases:
     dimensions: []
     preconditions: []
     steps: []
-    assertions: ["保存并脱敏显示凭据"]
+    assertions:
+      - 保存并脱敏显示凭据
+      - 按来源 ULID 升序分页，固定数据集跨页无重复和遗漏，填满末页时也结束分页
     fixtures: []
     evidence:
       tests:
@@ -363,6 +365,9 @@ cases:
         - "apps/server/tests/source_management.rs::admin_can_create_source"
         - "apps/server/tests/source_management.rs::admin_can_get_source_by_id"
         - "apps/server/tests/source_management.rs::admin_can_list_sources"
+        - "apps/server/tests/source_management.rs::pagination_second_page"
+        - "apps/server/tests/source_management/pagination.rs::src001_full_page_has_cursor_only_with_remaining_sources"
+        - "apps/server/tests/source_management/pagination.rs::src001_later_unreadable_source_does_not_hide_current_page"
         - "apps/server/tests/source_management.rs::admin_can_update_source"
         - "apps/server/tests/source_management.rs::admin_can_delete_source"
         - "apps/server/tests/source_management.rs::defaults_applied"

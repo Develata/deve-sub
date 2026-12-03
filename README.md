@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Develata/deve-sub/releases/tag/v0.1.3">下载 v0.1.3</a> ·
+  <a href="https://github.com/Develata/deve-sub/releases/latest">下载稳定版</a> ·
   <a href="#quick-start">开始部署</a> ·
   <a href="#features">功能一览</a> ·
   <a href="docs/README.md">项目文档</a> ·
@@ -27,8 +27,8 @@ Deve Sub 是一个用 **Rust** 构建的自托管代理订阅管理平台。导�
 一个服务、一份 SQLite 数据库，配合 Web 管理界面和 CLI。你掌握订阅源、模板、用户权限与数据，
 客户端只需保留自己的订阅地址。
 
-**当前稳定版：[`v0.1.3`](https://github.com/Develata/deve-sub/releases/tag/v0.1.3)。**
-本页的部署命令固定该版本；`main` 后续改动以各自的 release tag 为准。
+**当前稳定版见 [GitHub Releases](https://github.com/Develata/deve-sub/releases/latest)。**
+部署示例固定已发布的 `v0.1.4`。升级到其他版本时，将安装器或 Compose 的版本号一起换成目标标签。
 已执行证据和未完成项目见[验收矩阵](docs/acceptance/matrix.tsv)。
 
 <a id="preview"></a>
@@ -53,15 +53,15 @@ Deve Sub 是一个用 **Rust** 构建的自托管代理订阅管理平台。导�
 
 ```bash
 curl -fsSL --connect-timeout 15 --max-time 60 \
-  https://raw.githubusercontent.com/Develata/deve-sub/v0.1.3/scripts/install.sh \
-  -o install-deve-sub-v0.1.3.sh
+  https://raw.githubusercontent.com/Develata/deve-sub/v0.1.4/scripts/install.sh \
+  -o install-deve-sub-v0.1.4.sh
 ```
 
-审阅 `install-deve-sub-v0.1.3.sh` 后执行；先让服务只监听本机：
+审阅 `install-deve-sub-v0.1.4.sh` 后执行；先让服务只监听本机：
 
 ```bash
-sudo env DEVE_SUB_VERSION=v0.1.3 DEVE_SUB_BIND=127.0.0.1:8080 \
-  sh install-deve-sub-v0.1.3.sh
+sudo env DEVE_SUB_VERSION=v0.1.4 DEVE_SUB_BIND=127.0.0.1:8080 \
+  sh install-deve-sub-v0.1.4.sh
 ```
 
 打开 **http://127.0.0.1:8080**，按引导创建首个管理员。远程服务器可先通过 SSH 隧道访问：
@@ -78,16 +78,16 @@ ssh -L 8080:127.0.0.1:8080 user@your-server
 <summary><strong>Docker Compose · 拉取发布镜像</strong></summary>
 
 需要 Docker 和 Compose 插件。发布镜像包含 binary 与 Web，支持 Linux `amd64` / `arm64`。
-下载 [`v0.1.3` 随附的 Compose 文件](https://raw.githubusercontent.com/Develata/deve-sub/v0.1.3/docker-compose.yml)，
+下载 [`v0.1.4` 随附的 Compose 文件](https://raw.githubusercontent.com/Develata/deve-sub/v0.1.4/docker-compose.yml)，
 用 `.env` 显式固定镜像版本；初始化前先将端口限制为本机。以下命令用于新目录，
 已有部署请按[升级说明](docs/features/deployment.md#docker-compose)保留原 Compose 项目和数据卷：
 
 ```bash
 mkdir -p deve-sub && cd deve-sub
 curl -fsSL --connect-timeout 15 --max-time 60 \
-  https://raw.githubusercontent.com/Develata/deve-sub/v0.1.3/docker-compose.yml \
+  https://raw.githubusercontent.com/Develata/deve-sub/v0.1.4/docker-compose.yml \
   -o docker-compose.yml
-printf 'DEVE_SUB_IMAGE_TAG=v0.1.3\n' > .env
+printf 'DEVE_SUB_IMAGE_TAG=v0.1.4\n' > .env
 chmod 600 .env
 sed -i 's/"8080:8080"/"127.0.0.1:8080:8080"/' docker-compose.yml
 docker compose pull

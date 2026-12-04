@@ -3,7 +3,7 @@
   "info": {
     "title": "Deve Sub API",
     "description": "Self-hosted proxy subscription infrastructure manager",
-    "version": "0.1.5"
+    "version": "0.1.6"
   },
   "paths": {
     "/api/v1/audit-logs": {

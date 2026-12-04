@@ -62,9 +62,8 @@ an independently approved digest of a local-browser evidence bundle from the
 same clean commit/source/lock/toolchain and source-bound binary/Web producers.
 It validates real browser startup and all 174 exact raw case results, with
 no skips/retries. Missing, stale or corrupt evidence fails closed before build.
-A passing CI job is not full acceptance. The external evidence handoff is not
-configured or authorized by this source change; release stays blocked until
-an owner approves and supplies the immutable bundle and independent digest.
+An operator reviews the exact files and manifest digest before supplying the
+private bundle to the release environment. Both release triggers verify it.
 
 The convergence round removes the shadow planner and Rust execution receipts.
 The planner did not reduce execution or provide measured selection benefits.
@@ -247,8 +246,8 @@ separate NOT_RUN until a matching native contract/environment is verified.
 The bundle is trusted execution evidence from the reviewed local runner, not
 cryptographic proof against its owner. Its expected manifest digest comes from
 separate operator review; an embedded self-hash or PASS string cannot certify
-itself. No arbitrary URL fetch, browser acquisition or new storage integration
-is introduced. Release `acceptance-gate` expects an already-approved bundle at
-its documented input path plus the separately approved digest. This handoff is
-currently unconfigured, so both tag and manual release stay blocked. Publication
-and that handoff still require explicit concrete-content approval.
+itself. The release environment accepts a private, size-bounded bundle of the
+registered reports. The operator approves the concrete contents and supplies
+the digest separately for each candidate. The gate restores these files into a
+fresh runner directory and verifies them before distribution builds. The
+transport contract and verification commands live in `contracts/ci-evidence.md`.

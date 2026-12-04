@@ -23,12 +23,20 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     needs: verify
+    environment: release
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Unpack approved private browser evidence
+        env:
+          LOCAL_BROWSER_BUNDLE: ${{ secrets.LOCAL_BROWSER_BUNDLE }}
+        # Detailed diagnostics can contain private runner paths and report fields.
+        run: python3 scripts/ci/browser_handoff.py unpack "$RUNNER_TEMP/local-browser-evidence" > "$RUNNER_TEMP/browser-unpack.log" 2>&1
       - name: Require reviewed local-browser evidence for this clean source
         env:
           LOCAL_BROWSER_MANIFEST_SHA256: ${{ vars.LOCAL_BROWSER_MANIFEST_SHA256 }}
-        run: python3 scripts/ci/local_browser.py verify --root "$RUNNER_TEMP/local-browser-evidence" --manifest-sha256 "$LOCAL_BROWSER_MANIFEST_SHA256" --release
+        run: python3 scripts/ci/local_browser.py verify --root "$RUNNER_TEMP/local-browser-evidence" --manifest-sha256 "$LOCAL_BROWSER_MANIFEST_SHA256" --release > "$RUNNER_TEMP/browser-verify.log" 2>&1
 
   # WHY (DS-AUD-B04): the tag name (minus leading `v`) must equal the
   # Cargo version. Prevents tagging v0.2.0 against a worktree that still

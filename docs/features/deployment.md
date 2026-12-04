@@ -76,19 +76,40 @@ owns exact CLI and environment semantics. `v0.1.1` includes this feature;
 the older `v0.1.0` image does not.
 
 The [repository Compose file](../../docker-compose.yml) defaults to
-`ghcr.io/develata/deve-sub:v0.1.4`, including the binary and Web UI. Save it in a
+`ghcr.io/develata/deve-sub:v0.1.6`, including the binary and Web UI. Save it in a
 `deve-sub` directory and run `docker compose pull` followed by
 `docker compose up -d` there. No source checkout or local build is required.
 Compose selects `linux/amd64` or `linux/arm64` for the host. The image entrypoint
 initializes the key on first boot, runs migrations and starts the server.
 
 The named volume at `/app/data` contains both the database and master key.
-Back up both before upgrading, edit the explicit image version, then run
-`docker compose pull` and `docker compose up -d` in the same directory/project.
-Keep the project name and volume mapping unchanged when switching an existing
-source-built deployment to the published image. `docker compose down` preserves
-the volume; `down --volumes` deletes it. An older image cannot reverse database
-migrations. Versioned image tags include the leading `v`.
+Before upgrading, back up the database and separately save its matching master
+key. Keep the same Compose project and volume. Select `DEVE_SUB_IMAGE_TAG=v0.1.6`
+in the existing project's `.env`, pull the new image, and stop the old service.
+
+A v0.1.5 database with nodes needs a reviewed security map before the new
+service can start. Prepare it using the
+[historical node review procedure](../guides/backup-restore.md#历史节点安全清单).
+Place the reviewed map and any referenced evidence under a private directory
+readable by the container user (UID 1000). Use container-visible paths for
+evidence references. Run the preview against the original volume:
+
+```sh
+docker compose pull deve-sub
+docker compose stop deve-sub
+docker compose run --rm --no-deps --entrypoint /app/deve-sub \
+  -v "$PWD/review:/review:ro" deve-sub migrate \
+  --db-path /app/data/deve-sub.db --key-path /app/data/master.key \
+  --security-map /review/security-map.json --preview
+```
+
+Review the reported node IDs, chains and cache impact. Apply the same command
+with `--preview` removed after approval. For an existing v0.1.5 database with
+zero nodes, use the same explicit migration with its database and key paths,
+omitting the review mount, `--security-map` and `--preview`. After successful
+migration, run `docker compose up -d --wait`. A fresh empty volume initializes
+on first boot. To roll back a migrated deployment, restore the pre-upgrade
+database and matching key together with the previous image.
 
 To follow stable releases, set `DEVE_SUB_IMAGE_TAG=latest` in the Compose
 directory's `.env`, then run `docker compose pull` and `docker compose up -d`.

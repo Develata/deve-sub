@@ -144,9 +144,19 @@ clean commit/source/lock/toolchain as its checkout; a development dirty run is
 not a release certificate. The existing Linux binary/Web producer contract is
 retained; local macOS support is not inferred from browser availability.
 
-Release reads `$RUNNER_TEMP/local-browser-evidence` and the separately reviewed
-`LOCAL_BROWSER_MANIFEST_SHA256` repository variable. No supplier/transfer step is
-configured in this candidate: without an approved populated input both tag and
-manual release fail. Choosing/supplying that immutable handoff and changing any
-required-check setting are separate explicit owner actions, not automatic
-consequences of publishing this private patch.
+The operator runs `local_browser.py verify --release` on the final clean source
+with the reviewed manifest digest. Inspect the entire file list and contents
+before transfer. `python3 scripts/ci/browser_handoff.py pack BUNDLE OUTPUT`
+writes a private, deterministic base64-encoded tar.xz. The allowlist contains
+15 files: the inventory, local and browser reports, preparation log, two
+producer manifests, suite summary, and the raw result and command log for
+each of the four browser suites. The encoded payload must fit one 48 KiB
+GitHub Actions secret. The uncompressed tar is bounded to 8 MiB.
+
+After concrete owner approval, supply OUTPUT on stdin to
+`gh secret set LOCAL_BROWSER_BUNDLE --env release` and set the independent
+`LOCAL_BROWSER_MANIFEST_SHA256` repository variable to the approved digest.
+The acceptance job unpacks into a fresh `$RUNNER_TEMP/local-browser-evidence`
+directory and runs the existing full verifier. Missing, oversized, stale or
+invalid evidence fails both release triggers. Future candidates require new
+evidence and approval. Required-check settings are separately owned.

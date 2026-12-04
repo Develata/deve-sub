@@ -1,0 +1,43 @@
+name: CP10 native amd64 acceptance
+on:
+  push:
+    branches: [fix/cp10-native-acceptance-20261205]
+
+permissions:
+  contents: read
+
+jobs:
+  native-image:
+    name: Build and boot the CP10 candidate on native amd64
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    env:
+      DOCKER_CONTEXT: default
+      CANDIDATE_SHA: c39f4072c908019db190f8126397bb8ed10af1a6
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: c39f4072c908019db190f8126397bb8ed10af1a6
+          persist-credentials: false
+      - name: Verify candidate, native Linux host, and builder
+        run: |
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+          test -z "$(git status --porcelain)"
+          test "$(uname -s)" = Linux
+          test "$(uname -m)" = x86_64
+          case "$(docker info --format '{{.Architecture}}')" in
+            amd64|x86_64) ;;
+            *) exit 1 ;;
+          esac
+          builder=$(docker buildx inspect default)
+          test "$(printf '%s\n' "$builder" | awk '$1 == "Driver:" {print $2}')" = docker
+          printf 'Candidate %s on %s/%s and native Docker driver\n' "$CANDIDATE_SHA" "$(uname -s)" "$(uname -m)"
+          sha256sum Dockerfile Cargo.lock
+      - name: Build the original Dockerfile from candidate source
+        run: docker build --builder default --platform linux/amd64 --tag deve-sub:cp10-native .
+      - name: Verify native image, default healthcheck, and Web runtime
+        run: python3 scripts/tests/test_docker_health.py --image deve-sub:cp10-native --platform linux/amd64
+      - name: Verify environment bootstrap
+        run: python3 scripts/tests/test_docker_bootstrap.py --image deve-sub:cp10-native
+      - name: Verify Compose logging and rotation
+        run: python3 scripts/tests/test_docker_logging.py --image deve-sub:cp10-native

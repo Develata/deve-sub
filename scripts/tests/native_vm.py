@@ -4,6 +4,8 @@
 The supplied guest must be dedicated to this test, with passwordless sudo,
 Python 3, curl and systemd as PID 1. No host service/account command is issued.
 Release downloads use guest-local fixtures; systemctl is always the real binary.
+Use --schema-upgrade for releases with different database schemas. The
+installer deliberately leaves existing schema untouched.
 """
 import argparse
 import hashlib
@@ -27,7 +29,11 @@ def main():
     parser.add_argument('--binary-b', type=Path, required=True)
     parser.add_argument('--web', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--schema-upgrade', nargs=2, type=int, metavar=('FROM', 'TO'),
+                        help='Back up and explicitly migrate the existing database before installing binary B')
     args = parser.parse_args()
+    if args.schema_upgrade and not 0 < args.schema_upgrade[0] < args.schema_upgrade[1]:
+        parser.error('--schema-upgrade requires two increasing positive migration versions')
     ssh_options = ['-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes',
                    '-o', f'UserKnownHostsFile={args.known_hosts.resolve()}',
                    '-o', 'ConnectTimeout=10', '-i', str(args.key.resolve())]
@@ -49,12 +55,22 @@ def main():
         assert frontend.strip() == marker, frontend
         return live
 
+    def schema_version(path):
+        query = ('import sqlite3, sys; '
+                 'db = sqlite3.connect("file:" + sys.argv[1] + "?mode=ro", uri=True); '
+                 'print(db.execute("SELECT MAX(version) FROM _sqlx_migrations WHERE success").fetchone()[0])')
+        return int(guest(f'sudo python3 -c {shlex.quote(query)} {shlex.quote(path)}').stdout)
+
     def install(version, fixture, expect=True):
         command = ('sudo env PATH=/opt/fixture/tools:/usr/sbin:/usr/bin:/sbin:/bin '
                    f'DEVE_SUB_VERSION=v{version} DEVE_SUB_BIND=127.0.0.1:8080 '
                    f'FIXTURE={fixture} sh /opt/fixture/install.sh')
         result = guest(command, timeout=240, check=False)
         report.setdefault('install_logs', []).append(result.stdout[-5000:] + result.stderr[-2000:])
+        if (result.returncode == 0) != expect:
+            report['service_journal'] = guest(
+                'sudo journalctl -u deve-sub --no-pager --lines=40', check=False,
+            ).stdout
         assert (result.returncode == 0) == expect, result.stdout + result.stderr
         return result
 
@@ -131,9 +147,30 @@ else:
         else:
             raise AssertionError('reboot did not recover readiness within 180s')
         report['cases']['reboot'] = 'PASS'
+
+        if args.schema_upgrade:
+            expected_before, expected_after = args.schema_upgrade
+            # The service validates schema on startup. Stop it and preserve the old
+            # database and key before running the candidate's explicit migration.
+            guest('sudo systemctl stop deve-sub; '
+                  'sudo install -d -m 0700 /root/deve-sub-before-migration; '
+                  'sudo cp -a /var/lib/deve-sub/. /root/deve-sub-before-migration/; '
+                  'sudo test -s /root/deve-sub-before-migration/deve-sub.db; '
+                  'sudo test -s /root/deve-sub-before-migration/master.key')
+            before_schema = schema_version('/root/deve-sub-before-migration/deve-sub.db')
+            report['schema_versions'] = {'before': before_schema}
+            assert before_schema == expected_before, f'expected schema {expected_before}, found {before_schema}'
+            migration = guest('sudo -u deve-sub /opt/fixture/b/deve-sub-linux-amd64 migrate '
+                              '--db-path /var/lib/deve-sub/deve-sub.db '
+                              '--key-path /var/lib/deve-sub/master.key', timeout=240)
+            report['migration_log'] = migration.stdout + migration.stderr
+            after_schema = schema_version('/var/lib/deve-sub/deve-sub.db')
+            report['schema_versions']['after'] = after_schema
+            assert after_schema == expected_after, f'expected schema {expected_after}, found {after_schema}'
+            report['cases']['explicit_database_migration'] = 'PASS'
         install(vb, 'b')
         probe(vb, 'b')
-        report['cases']['upgrade' if va != vb else 'same_version_reinstall'] = 'PASS'
+        report['cases']['upgrade'] = 'PASS'
         # Reject only candidate A using its executable digest; rollback B is
         # accepted by the same real systemd ExecStartPre path.
         digest_b = hashlib.sha256(args.binary_b.read_bytes()).hexdigest()
@@ -143,7 +180,10 @@ else:
               "sudo chmod 755 /opt/fixture/accept-b.sh; "
               "printf '[Service]\\nExecStartPre=/opt/fixture/accept-b.sh\\n' | sudo tee /etc/systemd/system/deve-sub.service.d/fail.conf >/dev/null; "
               "sudo systemctl daemon-reload")
-        install(va, 'a', expect=False)
+        invocation = 'sudo systemctl show deve-sub -p InvocationID --value'
+        previous_invocation = guest(invocation).stdout.strip()
+        attempt = install(va, 'a', expect=False)
+        assert 'rolling back to previous binary' in attempt.stdout
         deadline = time.monotonic() + 45
         while True:
             try:
@@ -153,13 +193,16 @@ else:
                 if time.monotonic() >= deadline:
                     raise
                 time.sleep(1)
+        new_invocation = guest(invocation).stdout.strip()
+        assert new_invocation and new_invocation != previous_invocation
         report['cases']['restart_failure_automatic_rollback'] = 'PASS'
         # A real systemd override blocks every attempted new start. Rollback
         # must retain artifacts because it cannot truthfully restart the old service.
         guest("sudo mkdir -p /etc/systemd/system/deve-sub.service.d; "
               "printf '[Service]\\nExecStartPre=/bin/false\\n' | sudo tee /etc/systemd/system/deve-sub.service.d/fail.conf >/dev/null; "
               "sudo systemctl daemon-reload")
-        install(va, 'a', expect=False)
+        attempt = install(va, 'a', expect=False)
+        assert 'rollback incomplete; recovery backups retained' in attempt.stderr
         assert guest('sudo test -s /var/tmp/deve-sub-install.pending', check=False).returncode == 0
         report['cases']['rollback_failure_retains_recovery'] = 'PASS'
         # Remove only this deliberate override, recover with retained previous

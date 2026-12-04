@@ -28,7 +28,7 @@ Deve Sub 是一个用 **Rust** 构建的自托管代理订阅管理平台。导�
 客户端只需保留自己的订阅地址。
 
 **当前稳定版见 [GitHub Releases](https://github.com/Develata/deve-sub/releases/latest)。**
-部署示例固定已发布的 `v0.1.4`。升级到其他版本时，将安装器或 Compose 的版本号一起换成目标标签。
+本版部署示例固定使用 `v0.1.6`。升级到其他版本时，将安装器或 Compose 的版本号一起换成目标标签。
 已执行证据和未完成项目见[验收矩阵](docs/acceptance/matrix.tsv)。
 
 <a id="preview"></a>
@@ -53,15 +53,15 @@ Deve Sub 是一个用 **Rust** 构建的自托管代理订阅管理平台。导�
 
 ```bash
 curl -fsSL --connect-timeout 15 --max-time 60 \
-  https://raw.githubusercontent.com/Develata/deve-sub/v0.1.4/scripts/install.sh \
-  -o install-deve-sub-v0.1.4.sh
+  https://raw.githubusercontent.com/Develata/deve-sub/v0.1.6/scripts/install.sh \
+  -o install-deve-sub-v0.1.6.sh
 ```
 
-审阅 `install-deve-sub-v0.1.4.sh` 后执行；先让服务只监听本机：
+审阅 `install-deve-sub-v0.1.6.sh` 后执行；先让服务只监听本机：
 
 ```bash
-sudo env DEVE_SUB_VERSION=v0.1.4 DEVE_SUB_BIND=127.0.0.1:8080 \
-  sh install-deve-sub-v0.1.4.sh
+sudo env DEVE_SUB_VERSION=v0.1.6 DEVE_SUB_BIND=127.0.0.1:8080 \
+  sh install-deve-sub-v0.1.6.sh
 ```
 
 打开 **http://127.0.0.1:8080**，按引导创建首个管理员。远程服务器可先通过 SSH 隧道访问：
@@ -78,16 +78,16 @@ ssh -L 8080:127.0.0.1:8080 user@your-server
 <summary><strong>Docker Compose · 拉取发布镜像</strong></summary>
 
 需要 Docker 和 Compose 插件。发布镜像包含 binary 与 Web，支持 Linux `amd64` / `arm64`。
-下载 [`v0.1.4` 随附的 Compose 文件](https://raw.githubusercontent.com/Develata/deve-sub/v0.1.4/docker-compose.yml)，
+下载 [`v0.1.6` 随附的 Compose 文件](https://raw.githubusercontent.com/Develata/deve-sub/v0.1.6/docker-compose.yml)，
 用 `.env` 显式固定镜像版本；初始化前先将端口限制为本机。以下命令用于新目录，
 已有部署请按[升级说明](docs/features/deployment.md#docker-compose)保留原 Compose 项目和数据卷：
 
 ```bash
 mkdir -p deve-sub && cd deve-sub
 curl -fsSL --connect-timeout 15 --max-time 60 \
-  https://raw.githubusercontent.com/Develata/deve-sub/v0.1.4/docker-compose.yml \
+  https://raw.githubusercontent.com/Develata/deve-sub/v0.1.6/docker-compose.yml \
   -o docker-compose.yml
-printf 'DEVE_SUB_IMAGE_TAG=v0.1.4\n' > .env
+printf 'DEVE_SUB_IMAGE_TAG=v0.1.6\n' > .env
 chmod 600 .env
 sed -i 's/"8080:8080"/"127.0.0.1:8080:8080"/' docker-compose.yml
 docker compose pull
@@ -114,9 +114,9 @@ DEVE_SUB_ADMIN_PASSWORD='replace-with-your-own-strong-password'
 DEVE_SUB_IMAGE_TAG=latest
 ```
 
-改动版本后执行 `docker compose pull && docker compose up -d --wait`。
-升级前备份数据库与主密钥，保持目录和 Compose 项目名；普通升级不要使用
-`docker compose down --volumes`，它会删除数据卷。完整说明见[部署与更新](docs/features/deployment.md#docker-compose)。
+已有 v0.1.5 数据卷升级到 v0.1.6 时，先备份数据库和原主密钥，保留同一 Compose 项目及数据卷。
+用新镜像预迁移旧库；含节点的库须先预览并复核安全清单，再应用迁移和启动服务。
+具体命令见[Compose 升级说明](docs/features/deployment.md#docker-compose)。
 
 </details>
 
@@ -202,7 +202,7 @@ Deve Sub 管理的是**订阅配置分发**；实际代理流量仍由客户端�
 | :--- | :--- |
 | **原生安装器** | 同时安装 binary 和匹配 Web；失败时尝试恢复旧文件与服务。现有数据库需要 schema 迁移时，先备份、再显式迁移。 |
 | **`deve-sub update`** | 仅更新 binary，默认验证 Ed25519 signed manifest。Web 模式下默认拒绝此操作；`--binary-only` 是显式接受版本偏差。 |
-| **Docker** | 替换完整版本镜像，保留数据卷；入口会执行数据库迁移，升级前同样需要备份。 |
+| **Docker** | 替换完整镜像并保留数据卷。v0.1.5 旧库须先备份并迁移，含节点的库需要经复核的安全清单。 |
 
 `v0.1.3` 的 `--force` 仅允许同版本重装，降级另需 `--allow-downgrade`。这些参数不关闭签名验证。
 原生安装器的多文件替换**不是掉电原子事务**；如果出现 pending checkpoint，应按

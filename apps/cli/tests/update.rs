@@ -2,11 +2,11 @@
 
 //! Integration tests for `deve-sub update` (UPDATE-001/002).
 //!
-//! UPDATE-001: successful update — binary swapped, health check passes.
-//! UPDATE-002: failed update — health check fails, binary rolled back.
+//! Asset selection and installation require Linux. Earlier validation and
+//! declining unsupported hosts are checked on the platforms that exercise them.
 
 use std::io::Read;
-use std::process::{Command, Stdio};
+use std::process::Command;
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
@@ -113,15 +113,13 @@ async fn start_mock_server(
 }
 
 /// Copy the current deve-sub binary to a temp path for testing.
+#[cfg(target_os = "linux")]
 fn copy_current_binary(dir: &std::path::Path) -> std::path::PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+
     let dest = dir.join("deve-sub");
     std::fs::copy(BIN, &dest).expect("copy");
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&dest, std::fs::Permissions::from_mode(0o755))
-            .expect("permissions");
-    }
+    std::fs::set_permissions(&dest, std::fs::Permissions::from_mode(0o755)).expect("permissions");
     dest
 }
 
@@ -133,6 +131,7 @@ fn read_file(path: &std::path::Path) -> Vec<u8> {
     buf
 }
 
+#[cfg(target_os = "linux")]
 #[tokio::test(flavor = "multi_thread")]
 async fn update001_successful_update_no_restart() {
     let dir = tempfile::tempdir().expect("tempdir");
@@ -158,8 +157,6 @@ async fn update001_successful_update_no_restart() {
             "--timeout",
             "5",
         ])
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
         .output()
         .expect("spawn");
 
@@ -182,6 +179,7 @@ async fn update001_successful_update_no_restart() {
     );
 }
 
+#[cfg(target_os = "linux")]
 #[tokio::test(flavor = "multi_thread")]
 async fn update002_bad_binary_rejected_before_swap() {
     let dir = tempfile::tempdir().expect("tempdir");
@@ -192,7 +190,7 @@ async fn update002_bad_binary_rejected_before_swap() {
     let current_version = env!("CARGO_PKG_VERSION");
     let base_url = start_mock_server(new_binary.clone(), false, current_version, 0).await;
 
-    let status = Command::new(BIN)
+    let output = Command::new(BIN)
         .args([
             "update",
             "--binary-only",
@@ -208,14 +206,14 @@ async fn update002_bad_binary_rejected_before_swap() {
             "--timeout",
             "5",
         ])
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .status()
+        .output()
         .expect("spawn");
 
+    assert!(!output.status.success());
+    let error = String::from_utf8_lossy(&output.stderr);
     assert!(
-        !status.success(),
-        "update must fail when the binary reports the wrong version: {status:?}"
+        error.contains("downloaded binary version does not match"),
+        "{error}"
     );
 
     let restored_bytes = read_file(&binary_path);
@@ -229,6 +227,7 @@ async fn update002_bad_binary_rejected_before_swap() {
     );
 }
 
+#[cfg(target_os = "linux")]
 #[tokio::test(flavor = "multi_thread")]
 async fn update001_unsigned_release_rejected_by_default() {
     let dir = tempfile::tempdir().expect("tempdir");
@@ -261,6 +260,7 @@ async fn update001_unsigned_release_rejected_by_default() {
     assert!(!dir.path().join("deve-sub.bak").exists());
 }
 
+#[cfg(target_os = "linux")]
 #[tokio::test(flavor = "multi_thread")]
 async fn update001_unsigned_opt_in_never_bypasses_invalid_signature() {
     for (assets, expected) in [
@@ -361,6 +361,7 @@ async fn force_is_not_implicit_downgrade_permission() {
     assert!(error.contains("--allow-downgrade"), "{error}");
 }
 
+#[cfg(target_os = "linux")]
 #[tokio::test(flavor = "multi_thread")]
 async fn explicit_headless_config_reaches_authentication_without_binary_only() {
     let dir = tempfile::tempdir().unwrap();
@@ -383,4 +384,36 @@ async fn explicit_headless_config_reaches_authentication_without_binary_only() {
     let error = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success());
     assert!(error.contains("release is unsigned"), "{error}");
+}
+
+#[cfg(not(target_os = "linux"))]
+#[tokio::test(flavor = "multi_thread")]
+async fn unsupported_host_refuses_update_without_mutation() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let binary = dir.path().join("deve-sub");
+    std::fs::write(&binary, b"unchanged").expect("write fixture");
+    let base = start_mock_server(Vec::new(), true, env!("CARGO_PKG_VERSION"), 0).await;
+    let output = Command::new(BIN)
+        .args([
+            "update",
+            "--binary-only",
+            "--binary-path",
+            binary.to_str().expect("binary path"),
+            "--manifest-url",
+            &format!("{base}/manifest"),
+            "--force",
+            "--no-restart",
+        ])
+        .output()
+        .expect("spawn");
+    assert!(!output.status.success());
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(error.contains("self-update only supports Linux"), "{error}");
+    assert_eq!(read_file(&binary), b"unchanged");
+    assert_eq!(
+        std::fs::read_dir(dir.path())
+            .expect("fixture files")
+            .count(),
+        1
+    );
 }

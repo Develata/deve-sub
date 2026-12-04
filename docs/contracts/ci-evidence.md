@@ -127,7 +127,13 @@ skips or global errors. Source identity before/after execution, source-bound
 producer manifests and their independent expected hashes, exact executable
 path/version/SHA and real Playwright launch/close evidence are required. The
 prepared path is passed explicitly to each child. Runtime Compose remains a
-separate registered external-prerequisite case.
+separate registered case. Run it against a fresh instance of the repository
+Compose service. Supply `DEVE_SUB_RUNTIME_PROJECT`, `DEVE_SUB_RUNTIME_CONTAINER`,
+and the fixed published loopback origin in `DEVE_SUB_RUNTIME_URL`. The case checks
+the selected container and the project's writable `deve-sub-data` volume. It
+records the observed image, binary and Web index digests, checks the served
+index against that file, and verifies the same volume, runtime identity and
+delivered content across a restart of the same container.
 
 The verifier reads an already-held regular directory, never a remote URL. The
 operator-approved manifest SHA travels separately from the bundle. Every

@@ -351,7 +351,7 @@ requires operator recovery; this test does not establish automatic boot recovery
 
 ## Long soak and control-plane boundaries
 
-The separate `optional-long-soak` workflow runs 1800 seconds weekly or manually,
+The separate `optional-long-soak` workflow runs 1800 seconds on manual dispatch,
 with a 75-minute job limit and 90-day JSON retention. The ordinary CI gate retains
 90 seconds. Reports include initial/peak/final RSS, FD, WAL and DB, per-cycle and
 per-second tail slopes, page/freelist counts, history rows and task/limiter counts.
@@ -1575,3 +1575,32 @@ Docker/ARM64, supply-chain policy and the real-process soak were not run locally
 for this slice; their hosted results must be checked on the exact final PR head,
 not inherited from the earlier test-only SHA. PR workflows intentionally skip
 multiarch. No merge or deployment is authorized.
+
+### 2026-12-05 — CP10 deployment follow-up
+
+The release baseline was `c49e87dacba634f4c2622549ab757b70cc63cfaf`
+(`main` and `v0.1.5`). The candidate binary, Web assets and Docker images
+used here were built from `c39f4072c908019db190f8126397bb8ed10af1a6`.
+The follow-up commits cover test behavior and acceptance evidence.
+
+| Check | Observed result |
+| --- | --- |
+| Linux installer harness | 14/14 with the verified candidate binary and Web assets in bubblewrap. The host was ARM64 with amd64 userspace emulation. |
+| Installer on real systemd (DEPLOY-002) | 9/9 in a disposable Debian 13.8 amd64 QEMU guest with systemd 257 as PID 1. The signed v0.1.4 binary passed initial install and reboot. The candidate migrated schema 0028 to 0031 and started with its matching Web assets. Failed-start rollback, retained recovery material, and SIGKILL recovery passed. |
+| Native Linux amd64 image (DEPLOY-003/005) | The original Dockerfile built and ran on a GitHub Linux x86_64 runner with its native Docker daemon. The image became healthy in 5.252 seconds. Root Web, live and ready returned HTTP 200. The runtime UID was 1000. Six initialization cases and bounded log rotation passed. [Native runner evidence](https://github.com/Develata/deve-sub/actions/runs/47380919116) |
+| Compose browser | 1/1 with locked Chromium 151.0.7922.34 against the source-built ARM64 image. Fresh setup, five formats, four client validators, and identical delivered bytes across a restart with the same named volume passed. Two mismatch runs rejected the wrong project and origin before browser setup or restart. |
+
+The VM case uses `native_vm.py --schema-upgrade 28 31` with the two exact
+binaries and candidate Web assets. Assets are served from guest-local download
+fixtures with per-version Web markers. The test stops the old service and
+saves the database and key before running the explicit migration. The
+rollback cases exercise the binary, frontend and unit files. The Compose case
+records the observed image ID, binary and Web index hashes, and the named
+volume. It exercises a restart of the same container. The native runner used
+the temporary `fix/cp10-native-acceptance-20261205` branch.
+
+The macOS Rust baseline returned 1,327 passed, 10 ignored and 21 Criterion
+smoke checks. Strict Clippy, formatting, doc tests, docs, architecture and CI
+inventory passed. The changed CLI tests passed on Linux arm64 (9/9) and the
+macOS updater suite passed (4/4). The transport smoke exercises 500 complete
+responses with at most 64 in flight.

@@ -52,6 +52,15 @@ impl LatencyProbe for BlockingProbe {
 
 #[tokio::test]
 async fn batch_cancel_probe_run_aborts_inflight_and_skips_pending() {
+    assert_cancellation(false).await;
+}
+
+#[tokio::test]
+async fn batch_cancel_probe_run_preserves_completed_measurements() {
+    assert_cancellation(true).await;
+}
+
+async fn assert_cancellation(complete_first: bool) {
     let mut app = TestApp::new().await;
     let (started, mut starts) = mpsc::unbounded_channel();
     let (dropped, mut drops) = mpsc::unbounded_channel();
@@ -60,7 +69,8 @@ async fn batch_cancel_probe_run_aborts_inflight_and_skips_pending() {
     let cookie = setup_and_login(&router).await;
 
     let mut nodes = Vec::new();
-    for offset in 0..DEFAULT_CONCURRENCY + 2 {
+    let first_pending = usize::from(complete_first);
+    for offset in (1 - first_pending)..DEFAULT_CONCURRENCY + 2 {
         let port = usize::from(COMPLETED_PORT) + offset;
         let uri = format!("trojan://fixture@node.example.com:{port}#fixture-{port}");
         nodes.push(import_node(&router, &cookie, &uri).await);
@@ -142,10 +152,12 @@ async fn batch_cancel_probe_run_aborts_inflight_and_skips_pending() {
         .iter()
         .map(|result| (result["node_id"].as_str().expect("node id"), result))
         .collect::<HashMap<_, _>>();
-    let completed = by_id[nodes[0].as_str()];
-    assert_eq!(completed["skipped"], false);
-    assert_eq!(completed["rtt_ms"], 7);
-    for id in &nodes[1..] {
+    if complete_first {
+        let completed = by_id[nodes[0].as_str()];
+        assert_eq!(completed["skipped"], false);
+        assert_eq!(completed["rtt_ms"], 7);
+    }
+    for id in &nodes[first_pending..] {
         assert_eq!(by_id[id.as_str()]["skipped"], true, "node {id}");
         assert!(by_id[id.as_str()]["rtt_ms"].is_null(), "node {id}");
         assert_eq!(by_id[id.as_str()]["error_class"], "ok", "node {id}");
@@ -161,6 +173,8 @@ async fn batch_cancel_probe_run_aborts_inflight_and_skips_pending() {
     assert_eq!(history.status(), StatusCode::OK);
     let json = body_to_json(history).await;
     let records = json["records"].as_array().expect("records");
-    assert_eq!(records.len(), 1);
-    assert_eq!(records[0]["rtt_ms"], 7);
+    assert_eq!(records.len(), first_pending);
+    if let Some(record) = records.first() {
+        assert_eq!(record["rtt_ms"], 7);
+    }
 }

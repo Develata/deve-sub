@@ -1,5 +1,5 @@
 import type { Route } from '@playwright/test';
-import { test, expect, createTemplate, navigate, templateYaml } from './fixture';
+import { test, expect, createTemplate, importNodes, navigate, templateYaml } from './fixture';
 
 const subscriptions = /^长期订阅$|^Subscriptions$/;
 const add = /^添加订阅$|^Add Subscription$/;
@@ -16,6 +16,7 @@ test('FUNC-SUB-TEMPLATE-EMPTY a successful empty catalog guides the user', async
 });
 
 test('FUNC-SUB-TEMPLATE-RETRY a partial catalog cannot submit and retries preserve the draft', async ({ api, page }) => {
+  await importNodes(api, 1);
   const first = await createTemplate(api);
   const added = await api.post('/api/v1/templates', {
     data: { name: 'Later template', spec_yaml: templateYaml('Later template') },

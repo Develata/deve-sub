@@ -1,8 +1,14 @@
-use crate::gate::REQUIRED_JOBS;
+use crate::gate::CI_REQUIRED_JOBS as REQUIRED_JOBS;
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
+#[path = "browser_inventory.rs"]
+mod browser;
+#[path = "docker_inventory.rs"]
+mod docker;
+#[path = "normal_inventory.rs"]
+mod normal;
 #[cfg(test)]
 #[path = "inventory_tests.rs"]
 mod tests;
@@ -11,21 +17,6 @@ pub(crate) const CONCURRENCY_GROUP: &str = "ci-${{ github.workflow }}-${{ github
 pub(crate) const CANCEL_PR: &str = "${{ github.event_name == 'pull_request' }}";
 const WEB_CLIPPY_STEP: &str = "Lint WASM frontend";
 const WEB_CLIPPY_COMMAND: &str = "cargo clippy --locked -p deve-sub-web --target wasm32-unknown-unknown --features frontend --bin deve-sub-web -- -D warnings";
-const BROWSER_SUITES: &[(&str, &str)] = &[
-    ("legacy", "--config playwright.config.ts"),
-    (
-        "functional-api",
-        "--config functional.config.ts --project functional-api --workers 2",
-    ),
-    (
-        "functional-desktop",
-        "--config functional.config.ts --project functional-desktop --workers 2",
-    ),
-    (
-        "functional-mobile",
-        "--config functional.config.ts --project functional-mobile --workers 2",
-    ),
-];
 
 pub(crate) fn workspace(metadata: &Value) -> Result<BTreeSet<String>> {
     let members = array(&metadata["workspace_members"])?;
@@ -59,7 +50,7 @@ pub(crate) fn validate(workflow: &Value, packages: &BTreeSet<String>) -> Result<
     let expected: BTreeSet<_> = required
         .iter()
         .copied()
-        .chain(["acceptance-gate"])
+        .chain(["ci-non-browser-gate"])
         .collect();
     ensure!(
         jobs.keys().map(String::as_str).collect::<BTreeSet<_>>() == expected,
@@ -76,14 +67,20 @@ pub(crate) fn validate(workflow: &Value, packages: &BTreeSet<String>) -> Result<
             job.get("continue-on-error").is_none(),
             "{name}: job cannot suppress errors"
         );
-        if name != "multiarch" && name != "acceptance-gate" {
+        if ![
+            "multiarch",
+            "ci-non-browser-gate",
+            "normal-non-browser-gate",
+        ]
+        .contains(&name.as_str())
+        {
             ensure!(
                 job.get("if").is_none(),
                 "{name}: baseline job cannot be conditional"
             );
         }
     }
-    let gate = &jobs["acceptance-gate"];
+    let gate = &jobs["ci-non-browser-gate"];
     let needs = array(&gate["needs"])?;
     ensure!(
         needs.iter().map(string).collect::<Result<BTreeSet<_>>>()? == required
@@ -103,47 +100,13 @@ pub(crate) fn validate(workflow: &Value, packages: &BTreeSet<String>) -> Result<
             == &json!({"name": WEB_CLIPPY_STEP, "run": WEB_CLIPPY_COMMAND}),
         "WASM frontend must run strict Clippy for the release target without conditions or overrides"
     );
-    browser_lanes(&jobs["browser-e2e"])?;
-    docker_runtime(&jobs["docker"], &jobs["multiarch"])?;
+    normal::validate(
+        &jobs["normal-non-browser"],
+        &jobs["normal-non-browser-gate"],
+    )?;
+    docker::validate(&jobs["docker"], &jobs["multiarch"])?;
+    browser::validate(workflow)?;
     Ok(count)
-}
-
-fn docker_runtime(docker: &Value, multiarch: &Value) -> Result<()> {
-    for (job, name, run) in [
-        (
-            docker,
-            "Verify image architecture, healthcheck and Web runtime",
-            "python3 scripts/tests/test_docker_health.py --image deve-sub:ci --platform linux/amd64",
-        ),
-        (
-            multiarch,
-            "Verify both architectures boot with the real healthcheck",
-            "status=0\npython3 scripts/tests/test_docker_health.py --image deve-sub-amd64 --platform linux/amd64 || status=1\npython3 scripts/tests/test_docker_health.py --image deve-sub-arm64 --platform linux/arm64 || status=1\nexit \"$status\"\n",
-        ),
-    ] {
-        ensure!(
-            named_step(job, name)? == &json!({"name": name, "run": run}),
-            "{name}: required runtime checks cannot be omitted or suppressed"
-        );
-    }
-    for arch in ["amd64", "arm64"] {
-        let name = format!("Load {arch} image from cache");
-        let step = named_step(multiarch, &name)?;
-        ensure!(
-            step.get("if").is_none()
-                && step.get("continue-on-error").is_none()
-                && step["uses"]
-                    .as_str()
-                    .is_some_and(|action| action.starts_with("docker/build-push-action@"))
-                && step["with"]["context"] == "."
-                && step["with"]["platforms"] == format!("linux/{arch}")
-                && step["with"]["tags"] == format!("deve-sub-{arch}")
-                && step["with"]["load"] == true
-                && step["with"]["push"] == false,
-            "{name}: each local image must be loaded for its matching runtime check"
-        );
-    }
-    Ok(())
 }
 
 fn named_step<'a>(job: &'a Value, name: &str) -> Result<&'a Value> {
@@ -208,59 +171,6 @@ fn rust_shards(test: &Value, packages: &BTreeSet<String>) -> Result<usize> {
         seen.difference(packages).collect::<Vec<_>>()
     );
     Ok(shards.len())
-}
-
-fn browser_lanes(browser: &Value) -> Result<()> {
-    reject_overrides(browser)?;
-    let rows = matrix(browser)?;
-    ensure!(
-        browser["strategy"]["max-parallel"] == 4,
-        "browser lanes must be bounded at four"
-    );
-    let expected: BTreeSet<_> = BROWSER_SUITES.iter().copied().collect();
-    let actual: BTreeSet<_> = rows
-        .iter()
-        .map(|row| Ok((string(&row["suite"])?, string(&row["args"])?)))
-        .collect::<Result<_>>()?;
-    ensure!(
-        rows.len() == expected.len() && actual == expected,
-        "browser suite partition is incomplete or altered"
-    );
-    let steps = array(&browser["steps"])?;
-    let command = steps
-        .iter()
-        .find(|step| step["name"] == "Run browser lane")
-        .context("browser lane command missing")?;
-    ensure!(
-        command
-            == &json!({
-                "name": "Run browser lane", "env": {"CI_BROWSER_ARGS": "${{ matrix.args }}"},
-                "run": "# shellcheck disable=SC2086\nnpx playwright test $CI_BROWSER_ARGS\n", "working-directory": "tests/e2e",
-            }),
-        "browser command cannot be filtered, skipped or error-suppressed"
-    );
-    let installer = named_step(browser, "Verify native installer lifecycle")?;
-    ensure!(
-        installer
-            == &json!({
-                "name": "Verify native installer lifecycle", "if": "matrix.suite == 'legacy'",
-                "run": "sudo apt-get update\nsudo apt-get install -y bubblewrap\nsudo python3 scripts/tests/test_install.py --required --binary target/release/deve-sub --web-dir apps/web/dist\n",
-            }),
-        "legacy lane must verify the native installer without skipping prerequisites"
-    );
-    let lifecycle = steps
-        .iter()
-        .find(|step| step["name"] == "Verify browser process lifecycle")
-        .context("lifecycle command missing")?;
-    ensure!(
-        lifecycle
-            == &json!({
-                "name": "Verify browser process lifecycle", "if": "matrix.suite == 'legacy'",
-                "run": "npx playwright test --config lifecycle.config.ts", "working-directory": "tests/e2e",
-            }),
-        "legacy lane must also verify browser process lifecycle"
-    );
-    Ok(())
 }
 
 fn matrix(job: &Value) -> Result<&Vec<Value>> {

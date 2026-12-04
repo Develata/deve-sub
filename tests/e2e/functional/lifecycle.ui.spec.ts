@@ -1,6 +1,7 @@
-import { test, expect, navigate, templateYaml } from './fixture';
+import { test, expect, navigate, templateYaml, importNodes } from './fixture';
 
 test('FUNC-PAGINATION sources, templates and subscriptions remain reachable beyond the first page', async ({ api, page }) => {
+  await importNodes(api, 1);
   const sourcesLabel = /^订阅源$|^Sources$/;
   const loadMore = page.getByRole('button', { name: /加载更多|Load more/i });
   const templates: string[] = [];

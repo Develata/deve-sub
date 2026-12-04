@@ -35,8 +35,11 @@ use crate::commands::{ensure_db_dir, load_config, open_db};
 use deve_sub_security::MasterKey;
 
 #[path = "backup_database.rs"]
-mod database;
-use database::{collect_row_counts, current_schema_version, integrity_check, vacuum_into};
+pub(crate) mod database;
+use database::{
+    COUNTED_TABLES, cache_backup_fingerprint, collect_row_counts, current_schema_version,
+    fsync_dir, fsync_file, integrity_check, vacuum_into,
+};
 
 /// Backup format version. Increment when the archive layout changes
 /// incompatibly.
@@ -126,41 +129,6 @@ pub struct BackupMetadata {
     pub os: String,
 }
 
-/// Tables whose row counts are recorded in the manifest for restore
-/// verification. Ordered alphabetically for stable output.
-const COUNTED_TABLES: &[&str] = &[
-    "audit_log",
-    "generation_cache",
-    "latency_records",
-    "node_overrides",
-    "node_source_bindings",
-    "node_tags",
-    "nodes",
-    "outbox_event",
-    "pool_meta",
-    "probe_runs",
-    "probe_sources",
-    "probe_traffic_totals",
-    "recovery_codes",
-    "sessions",
-    "source_items",
-    "source_refresh_jobs",
-    "source_snapshots",
-    "sources",
-    "subscription_short_codes",
-    "subscription_temp_links",
-    "subscription_tokens",
-    "subscription_traffic",
-    "subscriptions",
-    "tags",
-    "template_versions",
-    "templates",
-    "totp_secrets",
-    "traffic_daily_snapshots",
-    "traffic_totals",
-    "users",
-];
-
 /// Run the backup command: snapshot the database and write a versioned tar
 /// archive to `args.output`.
 pub async fn backup(args: BackupArgs) -> Result<()> {
@@ -174,13 +142,9 @@ pub async fn backup(args: BackupArgs) -> Result<()> {
     // WHY: explicit key intent must fail closed before snapshot or archive I/O.
     let cli_key_path = args.key_path.as_deref().map(Path::new);
     let key_path = cli_key_path.or_else(|| Some(Path::new(&config.security.master_key_path)));
-    let master_key_fingerprint = match key_path {
+    let loaded_key = match key_path {
         Some(p) if cli_key_path.is_some() || p.exists() => match MasterKey::load(p) {
-            Ok(k) => {
-                let fp = k.fingerprint()?;
-                tracing::info!(key_fingerprint = %fp, "master key fingerprint recorded in manifest");
-                Some(fp)
-            }
+            Ok(key) => Some(key),
             Err(e) => {
                 if cli_key_path.is_some() {
                     bail!(
@@ -196,11 +160,18 @@ pub async fn backup(args: BackupArgs) -> Result<()> {
         },
         _ => None,
     };
+    let master_key_fingerprint = loaded_key
+        .as_ref()
+        .map(MasterKey::fingerprint)
+        .transpose()?;
 
     tracing::info!(db_path = %db_path, output = %args.output.display(), "starting backup");
 
     let pool = open_db(&db_path, 1).await?;
-    let snapshot_dir = tempfile::tempdir().context("failed to create temp dir for snapshot")?;
+    database::verify_key_binding(&pool, master_key_fingerprint.as_deref(), None).await?;
+    cache_backup_fingerprint(&pool, master_key_fingerprint.as_deref()).await?;
+    let snapshot_dir = crate::private_directory::create(".deve-sub-snapshot-", None)
+        .context("failed to create private temp dir for snapshot")?;
     let snapshot_path = snapshot_dir.path().join("database.sqlite");
     vacuum_into(&pool, &snapshot_path).await?;
     pool.close().await;
@@ -217,6 +188,19 @@ pub async fn backup(args: BackupArgs) -> Result<()> {
         .await
         .context("failed to open backup snapshot")?;
     let schema_version = current_schema_version(&snapshot).await?;
+    database::verify_key_binding(&snapshot, master_key_fingerprint.as_deref(), None).await?;
+    let master_key_fingerprint =
+        cache_backup_fingerprint(&snapshot, master_key_fingerprint.as_deref()).await?;
+    // Verify the same immutable bytes that restore will read. A structurally
+    // valid envelope can still fail authentication and must not replace a backup.
+    if schema_version >= 29
+        && let Some(key) = &loaded_key
+    {
+        deve_sub_storage_sqlite::verify_generation_cache_payloads(&snapshot, key).await?;
+    }
+    database::verify_foreign_keys(&snapshot)
+        .await
+        .context("invalid backup snapshot")?;
     let row_counts = collect_row_counts(&snapshot).await?;
     let integrity = integrity_check(&snapshot).await?;
     snapshot.close().await;
@@ -298,6 +282,11 @@ pub async fn backup(args: BackupArgs) -> Result<()> {
 pub async fn restore(args: RestoreArgs) -> Result<()> {
     let config = load_config(&args.config)?;
     let db_path = args.db_path.unwrap_or_else(|| config.database.path.clone());
+    // WHY: rename would replace the alias itself, changing the lock identity
+    // while this restore still owns the original target's resolved sidecar.
+    if fs::symlink_metadata(&db_path).is_ok_and(|m| m.file_type().is_symlink()) {
+        bail!("restore database must use its resolved regular path, not a file symlink");
+    }
 
     if !args.input.exists() {
         bail!("backup file not found: {}", args.input.display());
@@ -305,7 +294,8 @@ pub async fn restore(args: RestoreArgs) -> Result<()> {
 
     tracing::info!(input = %args.input.display(), db_path = %db_path, "starting restore");
 
-    let extract_dir = tempfile::tempdir().context("failed to create temp dir for extraction")?;
+    let extract_dir = crate::private_directory::create(".deve-sub-extract-", None)
+        .context("failed to create private temp dir for extraction")?;
     let (manifest, snapshot_path) = extract_archive(&args.input, extract_dir.path())?;
 
     if manifest.version != BACKUP_FORMAT_VERSION {
@@ -331,15 +321,23 @@ pub async fn restore(args: RestoreArgs) -> Result<()> {
     // loaded and match. A missing key cannot silently proceed — encrypted
     // columns would be unreadable, and the operator might not notice until
     // a runtime query fails.
-    let loaded_key = match args
-        .key_path
-        .as_deref()
-        .map(Path::new)
-        .or_else(|| Some(Path::new(&config.security.master_key_path)))
-    {
-        Some(p) if p.exists() => Some(MasterKey::load(p).context("failed to load master key")?),
-        _ => None,
+    let loaded_key = if let Some(path) = args.key_path.as_deref() {
+        Some(
+            MasterKey::load(Path::new(path))
+                .context("failed to load explicitly requested master key")?,
+        )
+    } else {
+        let path = Path::new(&config.security.master_key_path);
+        if path.exists() {
+            Some(MasterKey::load(path).context("failed to load master key")?)
+        } else {
+            None
+        }
     };
+    let loaded_fingerprint = loaded_key
+        .as_ref()
+        .map(MasterKey::fingerprint)
+        .transpose()?;
     match (&loaded_key, &manifest.master_key_fingerprint) {
         (Some(key), Some(backup_fp)) => {
             let actual_fp = key.fingerprint()?;
@@ -408,9 +406,7 @@ pub async fn restore(args: RestoreArgs) -> Result<()> {
     // WHY: SQLite replays a same-named WAL even after the main file is replaced.
     // A private per-attempt directory isolates crashed restores and removes our
     // own DB/WAL/SHM on ordinary errors. Sibling placement keeps rename atomic.
-    let staging_dir = tempfile::Builder::new()
-        .prefix(".deve-sub-restore-")
-        .tempdir_in(restore_parent)
+    let staging_dir = crate::private_directory::create(".deve-sub-restore-", Some(restore_parent))
         .context("failed to create private restore staging directory")?;
     let staging_path = staging_dir.path().join("database.sqlite");
 
@@ -425,9 +421,27 @@ pub async fn restore(args: RestoreArgs) -> Result<()> {
 
     let pool = open_db(&staging_path.to_string_lossy(), 1).await?;
 
+    database::verify_archived_schema(&pool, manifest.schema_version).await?;
+    database::verify_key_binding(
+        &pool,
+        loaded_fingerprint.as_deref(),
+        manifest.master_key_fingerprint.as_deref(),
+    )
+    .await?;
+
     // WHY: the manifest describes the archived schema. Forward migrations
     // may legitimately backfill projection rows (0024); compare before them.
     verify_restore(&pool, &manifest).await?;
+
+    crate::migrate::preflight::verify(&pool, loaded_key.as_ref()).await?;
+
+    // Historical node recovery needs an explicit reviewed old-ID mapping.
+    // Restore cannot manufacture one or silently publish unreviewed identities.
+    if manifest.schema_version < 30 && crate::migrate::preflight::has_rows(&pool, "nodes").await? {
+        bail!(
+            "historical node snapshot requires a reviewed security map; migrate an isolated copy with --security-map before backup/restore"
+        );
+    }
 
     if manifest.schema_version < current_version {
         tracing::info!(
@@ -439,12 +453,34 @@ pub async fn restore(args: RestoreArgs) -> Result<()> {
         tracing::info!("forward migrations applied to staged DB");
     }
 
+    let has_cache: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM generation_cache)")
+        .fetch_one(&pool)
+        .await?;
+    if has_cache {
+        let key = loaded_key.as_ref().context(
+            "restoring generation cache requires the existing master key; provide --key-path",
+        )?;
+        deve_sub_storage_sqlite::migrate_generation_cache(&pool, key).await?;
+    }
+    deve_sub_storage_sqlite::verify_generation_cache_encryption(&pool).await?;
+
+    deve_sub_storage_sqlite::verify_schema(&pool).await?;
+    database::verify_key_binding(
+        &pool,
+        loaded_fingerprint.as_deref(),
+        manifest.master_key_fingerprint.as_deref(),
+    )
+    .await?;
+
     let integrity = integrity_check(&pool).await?;
     if integrity != "ok" {
         // WHY: clean up the staging file so a retry does not pick up a known-bad DB.
         let _ = fs::remove_file(&staging_path);
         bail!("database integrity check failed: {integrity}");
     }
+    database::verify_foreign_keys(&pool)
+        .await
+        .context("invalid restore snapshot")?;
 
     // WHY: force a WAL checkpoint before closing so the forward-migration
     // writes are flushed into the main DB file. Without this, the migration
@@ -778,31 +814,6 @@ fn delete_wal_shm_sidecars(db_path: &Path) {
         let sidecar = format!("{}{suffix}", db_path.to_string_lossy());
         let _ = fs::remove_file(&sidecar);
     }
-}
-
-fn fsync_file(path: &Path) -> Result<()> {
-    let file = fs::File::open(path)
-        .with_context(|| format!("failed to open {} for fsync", path.display()))?;
-    file.sync_all()
-        .with_context(|| format!("failed to fsync {}", path.display()))?;
-    Ok(())
-}
-
-/// fsync the parent directory so a rename/unlink is durable across crashes.
-/// On non-Unix this is a no-op (POSIX directory fsync is the relevant case).
-fn fsync_dir(dir: &Path) -> Result<()> {
-    #[cfg(unix)]
-    {
-        let file = fs::File::open(dir)
-            .with_context(|| format!("failed to open dir {} for fsync", dir.display()))?;
-        file.sync_all()
-            .with_context(|| format!("failed to fsync dir {}", dir.display()))?;
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = dir;
-    }
-    Ok(())
 }
 
 #[cfg(test)]

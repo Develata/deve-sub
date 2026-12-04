@@ -2,10 +2,10 @@
 
 //! Mock HTTP transport concurrency smoke (not application throughput).
 //!
-//! Starts a mock HTTP server and measures throughput of 500 concurrent
-//! requests. This benchmarks the HTTP client and connection pool under
-//! load, It does not launch or measure Deve Sub.
+//! Starts a loopback mock server and completes 500 requests with bounded concurrency.
 
+use futures_util::{StreamExt, stream};
+use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 
@@ -23,15 +23,18 @@ async fn start_mock_server() -> String {
             let Ok((mut sock, _)) = listener.accept().await else {
                 return;
             };
-            // WHY spawn per-connection: under 500 concurrent requests, a
-            // sequential accept→read→write loop overflows the TCP backlog
-            // and resets queued connections. Per-connection tasks let the
-            // server handle them concurrently.
             tokio::spawn(async move {
-                let mut buf = [0u8; 1024];
-                let _ = sock.read(&mut buf).await;
-                let _ = sock.write_all(response).await;
-                let _ = sock.flush().await;
+                // Closing with unread request bytes can reset the connection.
+                let mut headers = [0; 1024];
+                let mut len = 0;
+                while !headers[..len].ends_with(b"\r\n\r\n") {
+                    assert!(len < headers.len(), "mock request headers too large");
+                    let read = sock.read(&mut headers[len..]).await.expect("read request");
+                    assert!(read > 0, "mock request ended before the header terminator");
+                    len += read;
+                }
+                sock.write_all(response).await.expect("write mock response");
+                sock.shutdown().await.expect("close mock response");
             });
         }
     });
@@ -46,26 +49,27 @@ async fn mock_http_transport_concurrency_smoke() {
     // can route requests elsewhere and turn the check into an environment test.
     let client = reqwest::Client::builder()
         .no_proxy()
+        .timeout(Duration::from_secs(10))
         .build()
         .expect("loopback client");
-    let concurrency = 500;
+    // Bound simultaneous connections below the default macOS listen backlog.
+    let concurrency = 64;
     let total = 500;
 
     let start = std::time::Instant::now();
-    let mut handles = Vec::with_capacity(total);
-
-    for _ in 0..total {
-        let client = client.clone();
-        let url = base_url.clone();
-        handles.push(tokio::spawn(async move {
-            let resp = client.get(&url).send().await.expect("request");
-            assert!(resp.status().is_success());
-        }));
-    }
-
-    for handle in handles {
-        handle.await.expect("task");
-    }
+    let completed = stream::iter(0..total)
+        .map(|_| async {
+            let response = client.get(&base_url).send().await.expect("request");
+            assert_eq!(response.status(), reqwest::StatusCode::OK);
+            assert_eq!(
+                response.bytes().await.expect("response body").as_ref(),
+                b"ok"
+            );
+        })
+        .buffer_unordered(concurrency)
+        .count()
+        .await;
+    assert_eq!(completed, total);
 
     let elapsed = start.elapsed();
     let rps = total as f64 / elapsed.as_secs_f64();

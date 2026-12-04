@@ -3,7 +3,8 @@ use deve_sub_domain::{NodeFilter, NodePoolEntry, SourceError};
 use deve_sub_kernel::NodeId;
 use sqlx::{FromRow, QueryBuilder, Sqlite};
 
-use super::{NODE_COLUMNS, NodeRow, SqliteNodePoolRepository, to_json};
+use super::{SqliteNodePoolRepository, to_json};
+use crate::node_row::{CHAIN_SECURITY, NodeRow, qualified_node_columns};
 
 const MAX_NODE_PAGE_SIZE: u32 = 10_000;
 
@@ -70,8 +71,9 @@ fn list_query(
     limit: u32,
 ) -> Result<QueryBuilder<Sqlite>, SourceError> {
     let mut query = QueryBuilder::new(format!(
-        "SELECT {NODE_COLUMNS} FROM nodes n \
-         LEFT JOIN node_overrides o ON o.node_id = n.id WHERE 1=1"
+        "SELECT {} FROM nodes n \
+         LEFT JOIN node_overrides o ON o.node_id = n.id WHERE 1=1",
+        qualified_node_columns()
     ));
     if let Some(protocol) = &filter.protocol {
         query
@@ -87,7 +89,10 @@ fn list_query(
         query.push(" AND n.missing_from_source = 0");
     }
     if !filter.include_inactive {
-        query.push(" AND COALESCE(o.enabled, n.status = 'active') = 1");
+        query.push(format!(" AND {CHAIN_SECURITY} = 0"));
+        query.push(
+            " AND n.status != 'unsupported' AND COALESCE(o.enabled, n.status = 'active') = 1",
+        );
     }
     if let Some(cursor) = cursor {
         query.push(" AND n.id > ").push_bind(cursor.to_string());

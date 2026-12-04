@@ -5,13 +5,14 @@ use async_trait::async_trait;
 use deve_sub_kernel::{SourceId, SourceRefreshJobId, SourceSnapshotId, Timestamp};
 
 use super::error::SourceError;
+pub use super::import::{ImportOutcome, ImportResult};
 use super::refresh_job::{RefreshPhase, SourceRefreshJob};
 use super::{Source, SourceConfigUpdate, SourceSnapshot};
 mod node_pool;
 
 pub use node_pool::{
-    ImportOutcome, ImportResult, NodeFilter, NodePoolEntry, NodePoolPage, NodePoolRepository,
-    PoolMetaRepository, ReconcileEntry, ReconcileInput, ReconcileResult,
+    NodeFilter, NodePoolEntry, NodePoolPage, NodePoolRepository, PoolMetaRepository,
+    ReconcileEntry, ReconcileInput, ReconcileResult,
 };
 
 /// A bounded page of sources in ascending ID order.

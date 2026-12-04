@@ -1,5 +1,5 @@
 import type { APIRequestContext, Page, Route } from '@playwright/test';
-import { test, expect, createTemplate, navigate } from './fixture';
+import { test, expect, createTemplate, importNodes, navigate } from './fixture';
 
 const subscriptions = /^长期订阅$|^Subscriptions$/;
 const loadMore = /^加载更多$|^Load more$/i;
@@ -33,6 +33,7 @@ async function finishPage(page: Page, route: Route, status: number, json: object
 }
 
 test('FUNC-SUB-LIST-STALE a superseded continuation cannot block or settle the new page', async ({ api, page }) => {
+  await importNodes(api, 1);
   const template = await createTemplate(api);
   const original = await seedSubscription(api, template.id, 'editable-row');
   const stale = await seedSubscription(api, template.id, 'old-page-row');
@@ -85,6 +86,7 @@ test('FUNC-SUB-LIST-STALE a superseded continuation cannot block or settle the n
 });
 
 test('FUNC-SUB-LIST-RETRY a failed post-save read retries only the list', async ({ api, page }) => {
+  await importNodes(api, 1);
   const template = await createTemplate(api);
   const original = await seedSubscription(api, template.id, 'retry-row');
   if (page.viewportSize()!.width < 768) await page.setViewportSize({ width: 390, height: 420 });

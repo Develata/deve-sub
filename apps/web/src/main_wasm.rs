@@ -11,6 +11,7 @@
 
 mod api;
 mod app_shell;
+mod branding;
 mod i18n;
 mod pages;
 mod theme;
@@ -53,6 +54,7 @@ pub enum Page {
 }
 
 fn app() -> Element {
+    let branding = branding::use_branding();
     let mut auth_state = use_signal(|| AuthState::Checking);
     let mut lang = use_context_provider(|| Signal::new(theme::read_language()));
     let mut current_theme = use_context_provider(|| Signal::new(theme::read_theme()));
@@ -104,10 +106,10 @@ fn app() -> Element {
 
     let view = match *auth_state.read() {
         AuthState::Checking => rsx! {
-            div { class: "flex min-h-screen items-center justify-center bg-stone-50 dark:bg-stone-950",
+            div { class: "flex min-h-screen items-center justify-center bg-canvas",
                 div { class: "flex flex-col items-center gap-3",
-                    div { class: "h-8 w-8 animate-spin rounded-full border-2 border-stone-300 border-t-amber-600 dark:border-stone-700 dark:border-t-amber-500" }
-                    p { class: "text-sm text-stone-500 dark:text-stone-400", {t(l, "common.loading")} }
+                    div { class: "h-8 w-8 animate-spin rounded-full border-2 border-line border-t-accent" }
+                    p { class: "text-sm text-muted", {t(l, "common.loading")} }
                 }
             }
         },
@@ -124,6 +126,7 @@ fn app() -> Element {
         AuthState::Authenticated => rsx! {
             AppShell {
                 lang,
+                branding,
                 page: current_page,
                 on_logged_out: move |_| auth_state.set(AuthState::Unauthenticated),
                 match *current_page.read() {
@@ -153,6 +156,7 @@ fn app() -> Element {
         },
     };
     rsx! {
+        document::Title { "{branding.read().display_name()}" }
         // WHY: asset! registers the stylesheet with dx so production dist
         // includes the file; legacy resource links alone did not copy it.
         document::Stylesheet { href: asset!("/src/styles/tailwind.css") }
@@ -177,18 +181,18 @@ mod components {
             div { class: "flex items-center gap-1",
                 button {
                     class: if l == Language::Zh {
-                        "rounded-md px-2 py-1 text-xs font-medium text-amber-700 bg-amber-50 dark:text-amber-400 dark:bg-amber-900/20"
+                        "rounded-md px-2 py-1 text-xs font-medium text-accent-text bg-accent-soft  "
                     } else {
-                        "rounded-md px-2 py-1 text-xs font-medium text-stone-500 hover:bg-stone-100 dark:text-stone-400 dark:hover:bg-stone-800"
+                        "rounded-md px-2 py-1 text-xs font-medium text-muted hover:bg-surface-muted  "
                     },
                     onclick: move |_| props.on_change.call(Language::Zh),
                     "中文"
                 }
                 button {
                     class: if l == Language::En {
-                        "rounded-md px-2 py-1 text-xs font-medium text-amber-700 bg-amber-50 dark:text-amber-400 dark:bg-amber-900/20"
+                        "rounded-md px-2 py-1 text-xs font-medium text-accent-text bg-accent-soft  "
                     } else {
-                        "rounded-md px-2 py-1 text-xs font-medium text-stone-500 hover:bg-stone-100 dark:text-stone-400 dark:hover:bg-stone-800"
+                        "rounded-md px-2 py-1 text-xs font-medium text-muted hover:bg-surface-muted  "
                     },
                     onclick: move |_| props.on_change.call(Language::En),
                     "EN"

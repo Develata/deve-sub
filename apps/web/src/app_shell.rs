@@ -146,6 +146,7 @@ fn wrap_tab(event: &KeyboardEvent) -> Option<()> {
 #[component]
 pub(super) fn AppShell(
     mut lang: Signal<Language>,
+    branding: Signal<crate::branding::Branding>,
     mut page: Signal<Page>,
     on_logged_out: EventHandler<()>,
     children: Element,
@@ -208,6 +209,7 @@ pub(super) fn AppShell(
         "flex"
     };
     let l = *lang.read();
+    let name = branding.read().display_name().to_owned();
     let logout_state = *logout.read();
     let logout_error = (logout_state == LogoutState::Failed).then(|| t(l, "auth.logout_failed"));
     let mut dismiss = move || {
@@ -216,7 +218,7 @@ pub(super) fn AppShell(
     };
 
     rsx! {
-        div { class: "flex min-h-screen bg-stone-50 text-stone-900 dark:bg-stone-950 dark:text-stone-100",
+        div { class: "flex min-h-screen bg-canvas text-foreground",
             if drawer {
                 div {
                     class: "fixed inset-0 z-30 bg-black/30 md:hidden",
@@ -227,7 +229,7 @@ pub(super) fn AppShell(
 
             aside {
                 id: NAVIGATION_ID,
-                class: "app-navigation {visibility} w-56 shrink-0 flex-col border-r border-stone-200 bg-white dark:border-stone-800 dark:bg-stone-900",
+                class: "app-navigation {visibility} w-56 shrink-0 flex-col border-r border-line-soft bg-surface",
                 role: drawer.then_some("dialog"),
                 aria_modal: drawer.then_some("true"),
                 aria_labelledby: drawer.then_some("app-navigation-title"),
@@ -245,16 +247,16 @@ pub(super) fn AppShell(
                     }
                 },
                 div { class: "flex h-16 shrink-0 items-center px-6",
-                    span { id: "app-navigation-title", class: "text-lg font-bold text-amber-600 dark:text-amber-500", "Deve Sub" }
+                    span { id: "app-navigation-title", class: "truncate text-lg font-bold text-accent-text", "{name}" }
                 }
                 nav { class: "flex-1 space-y-1 p-4",
                     for (target, label_key) in NAV_ITEMS {
                         {
                             let current = *page.read() == target;
                             let class = if current {
-                                "flex w-full items-center gap-3 rounded-md bg-amber-50 px-3 py-2 text-sm font-medium text-amber-700 dark:bg-amber-900/20 dark:text-amber-400"
+                                "flex w-full items-center gap-3 rounded-md bg-accent-soft px-3 py-2 text-sm font-medium text-accent-text"
                             } else {
-                                "flex w-full items-center gap-3 rounded-md px-3 py-2 text-sm font-medium text-stone-600 hover:bg-stone-100 dark:text-stone-300 dark:hover:bg-stone-800"
+                                "flex w-full items-center gap-3 rounded-md px-3 py-2 text-sm font-medium text-muted hover:bg-surface-hover"
                             };
                             rsx! {
                                 button {
@@ -271,12 +273,12 @@ pub(super) fn AppShell(
                         }
                     }
                 }
-                footer { class: "shrink-0 border-t border-stone-200 p-4 dark:border-stone-800",
+                footer { class: "shrink-0 border-t border-line-soft p-4",
                     if let Some(message) = logout_error.filter(|_| drawer) {
                         p { class: "ui-error mb-2 text-sm", role: "alert", "{message}" }
                     }
                     button {
-                        class: "flex w-full items-center gap-3 rounded-md px-3 py-2 text-sm font-medium text-stone-600 hover:bg-stone-100 disabled:opacity-50 dark:text-stone-300 dark:hover:bg-stone-800",
+                        class: "flex w-full items-center gap-3 rounded-md px-3 py-2 text-sm font-medium text-muted hover:bg-surface-hover disabled:opacity-50",
                         disabled: logout_state == LogoutState::Pending,
                         onclick: move |_| {
                             if *logout.peek() == LogoutState::Pending { return; }
@@ -299,11 +301,11 @@ pub(super) fn AppShell(
                 class: "flex min-w-0 flex-1 flex-col",
                 "inert": drawer.then_some(""),
                 header {
-                    class: "sticky top-0 z-20 flex h-16 items-center justify-between border-b border-stone-200 bg-white px-4 md:static md:z-auto dark:border-stone-800 dark:bg-stone-900",
+                    class: "sticky top-0 z-20 flex h-16 items-center justify-between border-b border-line-soft bg-surface px-4 md:static md:z-auto",
                     if narrow {
                         button {
                             id: MENU_ID,
-                            class: "flex size-11 shrink-0 items-center justify-center rounded-md text-stone-500 hover:bg-stone-100 dark:text-stone-400 dark:hover:bg-stone-800",
+                            class: "flex size-11 shrink-0 items-center justify-center rounded-md text-muted hover:bg-surface-hover",
                             aria_label: t(l, "nav.menu"),
                             aria_expanded: drawer,
                             aria_controls: NAVIGATION_ID,
@@ -314,7 +316,7 @@ pub(super) fn AppShell(
                             "☰"
                         }
                     }
-                    h1 { class: "text-sm font-semibold text-stone-400 dark:text-stone-500", {t(l, "app.title")} }
+                    h1 { class: "min-w-0 truncate text-sm font-semibold text-muted", "{name}" }
                     LanguageSwitcher {
                         lang,
                         on_change: move |value: Language| {
